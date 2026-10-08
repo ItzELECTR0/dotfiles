@@ -124,11 +124,12 @@ Set-Alias c Clear-Host
 Set-Alias rm Start-Removing
 
 # EDITOR SHORTCUTS
-Set-Alias code codium-insiders
+Set-Alias code codium
+Set-Alias opd Start-OpenCode
 Set-Alias cc Start-Claude
 Set-Alias cx Start-Codex
-Set-Alias gk Start-Grok
-Set-Alias gemini agy
+Set-Alias grk Start-Grok
+Set-Alias gem Start-Gemini
 Set-Alias lgit lazygit
 Set-Alias top btop
 Set-Alias resesh Restart-Session

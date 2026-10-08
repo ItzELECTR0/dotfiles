@@ -1,21 +1,21 @@
 function Edit-Profile {
-    & codium-insiders "$HOME/.config/powershell" "$HOME/.config/powershell/profile.ps1"
+    & codium "$HOME/.config/powershell" "$HOME/.config/powershell/profile.ps1"
 }
 
 function Edit-Hyprland {
-    & codium-insiders "$HOME/.config/hypr"
+    & codium "$HOME/.config/hypr"
 }
 
 function Edit-DCLI {
-    & codium-insiders "$HOME/.config/dcli"
+    & codium "$HOME/.config/dcli"
 }
 
 function Edit-WayBar {
-    & codium-insiders "$HOME/.config/waybar"
+    & codium "$HOME/.config/waybar"
 }
 
 function Edit-Logs {
-    & codium-insiders (Join-Path $HOME 'Documents/PowerShell/Logs/profile.log')
+    & codium (Join-Path $HOME 'Documents/PowerShell/Logs/profile.log')
 }
 
 function Open-Directory {
@@ -28,36 +28,6 @@ function Open-Directory {
     } else {
         Write-LogOutput "xdg-open not found. Cannot open directory in file manager."
     }
-}
-
-function Start-Claude {
-    if ($env:UNSNOOZE_ACTIVE -eq '1' -or
-        -not (Test-Path '/usr/lib/node_modules/unsnooze/bin/unsnooze.js')) {
-        & (Get-Command claude -CommandType Application | Select-Object -First 1).Source @args
-        return $LASTEXITCODE
-    }
-
-    unsnooze _run claude @args
-}
-
-function Start-Codex {
-    if ($env:UNSNOOZE_ACTIVE -eq '1' -or
-        -not (Test-Path '/usr/lib/node_modules/unsnooze/bin/unsnooze.js')) {
-        & (Get-Command codex -CommandType Application | Select-Object -First 1).Source @args
-        return $LASTEXITCODE
-    }
-
-    unsnooze _run codex @args
-}
-
-function Start-Grok {
-    if ($env:UNSNOOZE_ACTIVE -eq '1' -or
-        -not (Test-Path '/usr/lib/node_modules/unsnooze/bin/unsnooze.js')) {
-        & (Get-Command grok -CommandType Application | Select-Object -First 1).Source @args
-        return $LASTEXITCODE
-    }
-
-    unsnooze _run grok @args
 }
 
 function Start-SteamDepotBuild {
