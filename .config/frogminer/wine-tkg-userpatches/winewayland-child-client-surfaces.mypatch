@@ -1,0 +1,366 @@
+Subject: [PATCH] winewayland.drv: Stack and clip child client surfaces properly.
+
+Client subsurfaces are stacked in window paint order instead of all being
+placed right above the toplevel, and GL clients that are partially covered
+by child windows, siblings or their parent are copied into the window
+surface through a clipped DC. Fixes Adobe Audition panels going black with
+hardware acceleration and hidden text fields over D2D.
+---
+diff --git a/dlls/winewayland.drv/opengl.c b/dlls/winewayland.drv/opengl.c
+index ad330474bca..af6075b3569 100644
+--- a/dlls/winewayland.drv/opengl.c
++++ b/dlls/winewayland.drv/opengl.c
+@@ -67,6 +67,57 @@ static EGLConfig egl_config_for_format(int format)
+     return egl->configs[(format - 1) % egl->config_count];
+ }
+ 
++/* Called from the swap with the drawable current, reads back its back buffer. */
++static void wayland_gl_copy_to_dc(struct wayland_client_surface *client, HDC hdc)
++{
++    EGLSurface surface = funcs->p_eglGetCurrentSurface(EGL_DRAW);
++    RECT rect = client->client.virtual_rect;
++    GLint read_fbo, read_buffer, pack_buffer, alignment, row_length, skip_rows, skip_pixels;
++    BITMAPINFO info = {{0}};
++    EGLint width, height;
++    void *bits;
++
++    if (!surface || surface != funcs->p_eglGetCurrentSurface(EGL_READ)) return;
++    if (!funcs->p_eglQuerySurface(egl->display, surface, EGL_WIDTH, &width) ||
++        !funcs->p_eglQuerySurface(egl->display, surface, EGL_HEIGHT, &height)) return;
++    if (!(bits = malloc(width * height * 4))) return;
++
++    funcs->p_glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_fbo);
++    funcs->p_glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
++    funcs->p_glGetIntegerv(GL_READ_BUFFER, &read_buffer);
++    funcs->p_glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &pack_buffer);
++    funcs->p_glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
++    funcs->p_glGetIntegerv(GL_PACK_ROW_LENGTH, &row_length);
++    funcs->p_glGetIntegerv(GL_PACK_SKIP_ROWS, &skip_rows);
++    funcs->p_glGetIntegerv(GL_PACK_SKIP_PIXELS, &skip_pixels);
++
++    funcs->p_glReadBuffer(GL_BACK);
++    funcs->p_glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
++    funcs->p_glPixelStorei(GL_PACK_ALIGNMENT, 4);
++    funcs->p_glPixelStorei(GL_PACK_ROW_LENGTH, 0);
++    funcs->p_glPixelStorei(GL_PACK_SKIP_ROWS, 0);
++    funcs->p_glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
++    funcs->p_glReadPixels(0, 0, width, height, GL_BGRA, GL_UNSIGNED_BYTE, bits);
++
++    funcs->p_glPixelStorei(GL_PACK_SKIP_PIXELS, skip_pixels);
++    funcs->p_glPixelStorei(GL_PACK_SKIP_ROWS, skip_rows);
++    funcs->p_glPixelStorei(GL_PACK_ROW_LENGTH, row_length);
++    funcs->p_glPixelStorei(GL_PACK_ALIGNMENT, alignment);
++    funcs->p_glBindBuffer(GL_PIXEL_PACK_BUFFER, pack_buffer);
++    funcs->p_glReadBuffer(read_buffer);
++    funcs->p_glBindFramebuffer(GL_READ_FRAMEBUFFER, read_fbo);
++
++    info.bmiHeader.biSize = sizeof(info.bmiHeader);
++    info.bmiHeader.biWidth = width;
++    info.bmiHeader.biHeight = height;
++    info.bmiHeader.biPlanes = 1;
++    info.bmiHeader.biBitCount = 32;
++    info.bmiHeader.biCompression = BI_RGB;
++    NtGdiStretchDIBitsInternal(hdc, 0, 0, rect.right - rect.left, rect.bottom - rect.top, 0, 0, width, height,
++                               bits, &info, DIB_RGB_COLORS, SRCCOPY, sizeof(info), width * height * 4, NULL);
++    free(bits);
++}
++
+ static BOOL wayland_opengl_surface_create(struct client_surface *client, int format, struct opengl_drawable **drawable)
+ {
+     struct wayland_client_surface *surface = impl_from_client_surface(client);
+@@ -97,6 +148,7 @@ static BOOL wayland_opengl_surface_create(struct client_surface *client, int for
+ 
+     if (!(gl->wl_egl_window = wl_egl_window_create(surface->wl_surface, size.cx, size.cy))) goto err;
+     if (!(gl->base.surface = funcs->p_eglCreateWindowSurface(egl->display, config, gl->wl_egl_window, attribs))) goto err;
++    surface->copy_to_dc = wayland_gl_copy_to_dc;
+     set_client_surface(hwnd, surface);
+ 
+     TRACE("Created drawable %s with egl_surface %p\n", debugstr_opengl_drawable(&gl->base), gl->base.surface);
+@@ -136,7 +188,8 @@ static BOOL wayland_drawable_swap(struct opengl_drawable *base)
+     struct wayland_gl_drawable *gl = impl_from_opengl_drawable(base);
+ 
+     client_surface_present(base->client);
+-    funcs->p_eglSwapBuffers(egl->display, gl->base.surface);
++    if (!InterlockedCompareExchange(&base->client->offscreen, 0, 0))
++        funcs->p_eglSwapBuffers(egl->display, gl->base.surface);
+ 
+     return TRUE;
+ }
+diff --git a/dlls/winewayland.drv/wayland_surface.c b/dlls/winewayland.drv/wayland_surface.c
+index bcaa8c07f29..b8cef0b6eb6 100644
+--- a/dlls/winewayland.drv/wayland_surface.c
++++ b/dlls/winewayland.drv/wayland_surface.c
+@@ -697,10 +697,7 @@ static void wayland_surface_reconfigure_client(struct wayland_surface *surface,
+     TRACE("hwnd=%p rect=%s\n", surface->hwnd, wine_dbgstr_rect(&rect));
+ 
+     if (client->wl_subsurface)
+-    {
+         wl_subsurface_set_position(client->wl_subsurface, rect.left, rect.top);
+-        wl_subsurface_place_above(client->wl_subsurface, surface->wl_surface);
+-    }
+ 
+     if (rect.left != rect.right && rect.top != rect.bottom)
+         wp_viewport_set_destination(client->wp_viewport, rect.right - rect.left, rect.bottom - rect.top);
+@@ -776,10 +773,7 @@ static void wayland_surface_reconfigure_subsurface(struct wayland_surface *surfa
+         TRACE("hwnd=%p rect=%s\n", surface->hwnd, wine_dbgstr_rect(&rect));
+ 
+         wl_subsurface_set_position(surface->wl_subsurface, rect.left, rect.top);
+-        if (owner_data->client_surface && owner_data->client_surface->wl_subsurface)
+-            wl_subsurface_place_above(surface->wl_subsurface, owner_data->client_surface->wl_surface);
+-        else
+-            wl_subsurface_place_above(surface->wl_subsurface, owner_surface->wl_surface);
++        wl_subsurface_place_above(surface->wl_subsurface, wayland_win_data_restack_clients(owner_data));
+         wl_surface_commit(owner_surface->wl_surface);
+ 
+         memset(&surface->processing, 0, sizeof(surface->processing));
+@@ -1177,18 +1171,48 @@ static void wayland_client_surface_detach(struct client_surface *client)
+     }
+ }
+ 
++/* Subsurfaces can't be clipped, so a client partially hidden by child windows,
++ * siblings or its parent has to be copied to the window surface instead. */
++static BOOL needs_offscreen_rendering(HWND hwnd)
++{
++    RECT rect, client;
++    HRGN region;
++    INT ret = 0;
++    HDC hdc;
++
++    if (NtUserGetPresentRect(hwnd, &client, 0)) return FALSE;
++    if (!NtUserGetClientRect(hwnd, &client, NtUserGetDpiForWindow(hwnd))) return FALSE;
++    if (!(hdc = NtUserGetDCEx(hwnd, 0, DCX_CACHE | DCX_USESTYLE))) return FALSE;
++    if ((region = NtGdiCreateRectRgn(0, 0, 0, 0)))
++    {
++        if ((ret = NtGdiGetRandomRgn(hdc, region, SYSRGN)) > 0)
++            ret = NtGdiGetRgnBox(region, &rect);
++        if (ret == SIMPLEREGION && rect.right - rect.left == client.right - client.left &&
++            rect.bottom - rect.top == client.bottom - client.top)
++            ret = 0;
++        NtGdiDeleteObjectApp(region);
++    }
++    NtUserReleaseDC(hwnd, hdc);
++
++    return ret > 0;
++}
++
+ static void wayland_client_surface_update(struct client_surface *client)
+ {
+     struct wayland_client_surface *surface = impl_from_client_surface(client);
+     HWND hwnd = client->hwnd, toplevel = client->toplevel;
++    BOOL visible = FALSE, offscreen = FALSE;
+     struct wayland_win_data *data;
+-    BOOL visible = FALSE;
+ 
+     TRACE("%s\n", debugstr_client_surface(client));
+     if(toplevel) visible = NtUserIsWindowVisible(hwnd);
++    if (visible && surface->copy_to_dc) offscreen = needs_offscreen_rendering(hwnd);
++    if (InterlockedExchange(&client->offscreen, offscreen) != offscreen)
++        TRACE("%s offscreen %u\n", debugstr_client_surface(client), offscreen);
+     if (!(data = wayland_win_data_get(hwnd))) return;
+ 
+-    if (toplevel && visible)
++    /* Keep a replaced client detached, its stale buffer would show again. */
++    if (toplevel && visible && !offscreen && (!data->client_surface || data->client_surface == surface))
+         wayland_client_surface_attach(surface, toplevel, &client->monitor_rect);
+     else
+         wayland_client_surface_attach(surface, NULL, NULL);
+@@ -1203,6 +1227,8 @@ static void wayland_client_surface_present(struct client_surface *client, HDC hd
+     struct wayland_surface *wayland_surface;
+     struct wayland_win_data *data;
+ 
++    if (hdc && surface->copy_to_dc) surface->copy_to_dc(surface, hdc);
++
+     if (!(data = wayland_win_data_get(toplevel))) return;
+ 
+     if ((wayland_surface = data->wayland_surface))
+@@ -1318,6 +1344,7 @@ void wayland_client_surface_attach(struct wayland_client_surface *client, HWND t
+         wl_subsurface_set_desync(client->wl_subsurface);
+ 
+         client->toplevel = toplevel;
++        wayland_win_data_restack_clients(toplevel_data);
+     }
+ 
+     wayland_surface_reconfigure_client(surface, client, rect);
+diff --git a/dlls/winewayland.drv/waylanddrv.h b/dlls/winewayland.drv/waylanddrv.h
+index c7766752b7f..42e5aeafe53 100644
+--- a/dlls/winewayland.drv/waylanddrv.h
++++ b/dlls/winewayland.drv/waylanddrv.h
+@@ -256,7 +256,9 @@ struct wayland_client_surface
+     struct wl_surface *wl_surface;
+     struct wl_subsurface *wl_subsurface;
+     struct wp_viewport *wp_viewport;
+     struct wp_color_management_surface_v1 *color_management;
++    /* copies the contents being presented to a DC, for clipped offscreen rendering */
++    void (*copy_to_dc)(struct wayland_client_surface *client, HDC hdc);
+ };
+ 
+ extern struct wayland_client_surface *impl_from_client_surface(struct client_surface *client);
+@@ -393,6 +395,8 @@ void wayland_win_data_release(struct wayland_win_data *data);
+ 
+ struct wayland_client_surface *get_client_surface(HWND hwnd);
+ void set_client_surface(HWND hwnd, struct wayland_client_surface *client);
++struct wl_surface *wayland_win_data_restack_clients(struct wayland_win_data *toplevel_data);
++void wayland_restack_client_surfaces(HWND toplevel);
+ BOOL set_window_surface_contents(HWND hwnd, struct wayland_shm_buffer *shm_buffer, HRGN damage_region);
+ struct wayland_shm_buffer *get_window_surface_contents(HWND hwnd);
+ void wayland_window_init(void);
+diff --git a/dlls/winewayland.drv/window.c b/dlls/winewayland.drv/window.c
+index 270fdfb40e6..e09a4fd4b2d 100644
+--- a/dlls/winewayland.drv/window.c
++++ b/dlls/winewayland.drv/window.c
+@@ -322,7 +322,7 @@ static BOOL is_managed(HWND hwnd)
+     return ret;
+ }
+ 
+-static HWND *build_hwnd_list(void)
++static HWND *build_hwnd_list(HWND parent)
+ {
+     NTSTATUS status;
+     HWND *list;
+@@ -331,7 +331,7 @@ static HWND *build_hwnd_list(void)
+     for (;;)
+     {
+         if (!(list = malloc(count * sizeof(*list)))) return NULL;
+-        status = NtUserBuildHwndList(0, 0, 0, 0, 0, count, list, &count);
++        status = NtUserBuildHwndList(0, parent, !!parent, 0, 0, count, list, &count);
+         if (!status) return list;
+         free(list);
+         if (status != STATUS_BUFFER_TOO_SMALL) return NULL;
+@@ -344,7 +344,7 @@ static BOOL has_owned_popups(HWND hwnd)
+     UINT i;
+     BOOL ret = FALSE;
+ 
+-    if (!(list = build_hwnd_list())) return FALSE;
++    if (!(list = build_hwnd_list(0))) return FALSE;
+ 
+     for (i = 0; list[i] != HWND_BOTTOM; i++)
+     {
+@@ -434,7 +434,7 @@ BOOL WAYLAND_WindowPosChanging(HWND hwnd, UINT swp_flags, BOOL shaped, const str
+ void WAYLAND_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UINT swp_flags,
+                               const struct window_rects *new_rects, struct window_surface *surface)
+ {
+-    HWND owner = NtUserGetAncestor(hwnd, GA_ROOT);
++    HWND owner = NtUserGetAncestor(hwnd, GA_ROOT), toplevel = owner;
+     struct wayland_surface *owner_surface;
+     struct wayland_win_data *data, *owner_data;
+     BOOL managed, fullscreen = swp_flags & WINE_SWP_FULLSCREEN;
+@@ -470,6 +470,9 @@ void WAYLAND_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UIN
+ 
+     if (owner_data) wayland_win_data_release(owner_data);
+     wayland_win_data_release(data);
++
++    if (toplevel != hwnd && !(swp_flags & SWP_NOZORDER))
++        wayland_restack_client_surfaces(toplevel);
+ }
+ 
+ static void wayland_configure_window(HWND hwnd)
+@@ -827,13 +830,108 @@ void set_client_surface(HWND hwnd, struct wayland_client_surface *new_client)
+ 
+         if ((data->client_surface = new_client))
+         {
+-            if (toplevel && visible)
++            if (toplevel && visible && !InterlockedCompareExchange(&new_client->client.offscreen, 0, 0))
+                 wayland_client_surface_attach(new_client, toplevel, &rect);
+             else
+                 wayland_client_surface_attach(new_client, NULL, NULL);
+         }
++
++        if (new_client && new_client->toplevel)
++            wayland_restack_client_surfaces(new_client->toplevel);
++    }
++
++    wayland_win_data_release(data);
++}
++
++static BOOL is_ancestor(HWND ancestor, HWND hwnd)
++{
++    while ((hwnd = NtUserGetAncestor(hwnd, GA_PARENT)))
++        if (hwnd == ancestor) return TRUE;
++    return FALSE;
++}
++
++struct client_order
++{
++    struct wayland_client_surface *client;
++    HWND hwnd;
++    UINT index;
++};
++
++/* Descendants paint above their ancestors, other windows follow the
++ * descendant list order, which is top to bottom. */
++static BOOL client_order_below(const struct client_order *a, const struct client_order *b)
++{
++    if (is_ancestor(a->hwnd, b->hwnd)) return TRUE;
++    if (is_ancestor(b->hwnd, a->hwnd)) return FALSE;
++    return a->index > b->index;
++}
++
++/* Stacks the client subsurfaces of a toplevel in window paint order, returns
++ * the topmost of them, or the toplevel surface if there are none. */
++struct wl_surface *wayland_win_data_restack_clients(struct wayland_win_data *toplevel_data)
++{
++    struct wayland_surface *surface = toplevel_data->wayland_surface;
++    struct wayland_client_surface *client;
++    struct client_order *order, tmp;
++    struct wayland_win_data *data;
++    struct wl_surface *top;
++    UINT count = 0, i, j;
++    HWND *list;
++
++    if (!surface) return NULL;
++    top = surface->wl_surface;
++
++    RB_FOR_EACH_ENTRY(data, &win_data_rb, struct wayland_win_data, entry)
++    {
++        client = data->client_surface;
++        if (client && client->toplevel == toplevel_data->hwnd && client->wl_subsurface) count++;
++    }
++    if (!count || !(order = malloc(count * sizeof(*order)))) return top;
++
++    count = 0;
++    RB_FOR_EACH_ENTRY(data, &win_data_rb, struct wayland_win_data, entry)
++    {
++        client = data->client_surface;
++        if (!client || client->toplevel != toplevel_data->hwnd || !client->wl_subsurface) continue;
++        order[count].client = client;
++        order[count].hwnd = data->hwnd;
++        order[count++].index = ~0u;
++    }
++
++    if (count > 1 && (list = build_hwnd_list(toplevel_data->hwnd)))
++    {
++        for (i = 0; list[i] != HWND_BOTTOM; i++)
++            for (j = 0; j < count; j++)
++                if (order[j].hwnd == list[i]) order[j].index = i;
++        free(list);
++
++        for (i = 1; i < count; i++)
++        {
++            tmp = order[i];
++            for (j = i; j > 0 && client_order_below(&tmp, &order[j - 1]); j--)
++                order[j] = order[j - 1];
++            order[j] = tmp;
++        }
++    }
++
++    for (i = 0; i < count; i++)
++    {
++        wl_subsurface_place_above(order[i].client->wl_subsurface, top);
++        top = order[i].client->wl_surface;
+     }
+ 
++    free(order);
++    return top;
++}
++
++void wayland_restack_client_surfaces(HWND toplevel)
++{
++    struct wayland_win_data *data;
++    struct wl_surface *top;
++
++    if (!(data = wayland_win_data_get(toplevel))) return;
++    if ((top = wayland_win_data_restack_clients(data)) && top != data->wayland_surface->wl_surface)
++        wl_surface_commit(data->wayland_surface->wl_surface);
+     wayland_win_data_release(data);
+ }
+ 

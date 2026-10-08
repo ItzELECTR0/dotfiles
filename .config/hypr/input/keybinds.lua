@@ -81,7 +81,7 @@ end
 hl.bind(MOD .. " + W", function()
     if wallpaper_running() then stop_WE() else start_WE() end
 end)
-hl.bind("CTRL + W", function()
+hl.bind(MOD .. "+ CTRL + W", function()
     if shell_running() then stop_QS() else start_QS() end
 end)
 hl.bind(MOD .. " + SHIFT + W", function()

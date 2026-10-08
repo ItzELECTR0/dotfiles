@@ -3,6 +3,20 @@
     "defaultMode": "auto"
   },
   "model": "opus",
+  "hooks": {
+    "StopFailure": [
+      {
+        "matcher": "overloaded|server_error|rate_limit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "test -f \"/usr/lib/node_modules/unsnooze/bin/unsnooze.js\" && node \"/usr/lib/node_modules/unsnooze/bin/unsnooze.js\" _hook-stopfailure || exit 0",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
   "statusLine": {
     "type": "command",
     "command": "bash \"/home/ELECTRO/.claude/plugins/cache/caveman/caveman/0d95a81d35a9/src/hooks/caveman-statusline.sh\""
@@ -43,21 +57,8 @@
   "theme": "dark",
   "editorMode": "normal",
   "preferredNotifChannel": "notifications_disabled",
+  "switchModelsOnFlag": true,
   "remoteControlAtStartup": true,
   "inputNeededNotifEnabled": true,
-  "agentPushNotifEnabled": true,
-  "hooks": {
-    "StopFailure": [
-      {
-        "matcher": "overloaded|server_error|rate_limit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "test -f \"/usr/lib/node_modules/unsnooze/bin/unsnooze.js\" && node \"/usr/lib/node_modules/unsnooze/bin/unsnooze.js\" _hook-stopfailure || exit 0",
-            "timeout": 5
-          }
-        ]
-      }
-    ]
-  }
+  "agentPushNotifEnabled": true
 }

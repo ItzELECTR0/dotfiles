@@ -1,7 +1,7 @@
 ---[===Monitor=Workspace=Order===]---
-hl.workspace_rule({workspace = 1, monitor = "DP-1", default = true, persistent = true})
-hl.workspace_rule({workspace = 2, monitor = "DP-1", persistent = true})
-hl.workspace_rule({workspace = 3, monitor = "DP-1", persistent = true})
+hl.workspace_rule({workspace = 1, monitor = "DP-1", layout = "dwindle", default = true, persistent = true})
+hl.workspace_rule({workspace = 2, monitor = "DP-1", layout = "dwindle", persistent = true})
+hl.workspace_rule({workspace = 3, monitor = "DP-1", layout = "dwindle", persistent = true})
 hl.workspace_rule({workspace = 4, monitor = "HDMI-A-1", layout = "lua:vstack", persistent = true})
 hl.workspace_rule({workspace = 5, monitor = "HDMI-A-1", layout = "lua:vstack", persistent = true})
 hl.workspace_rule({workspace = 6, monitor = "HDMI-A-1", layout = "lua:vstack", default = true, persistent = true})
@@ -43,7 +43,7 @@ hl.window_rule({match = {title = "^[Mm]inecraft\\*?\\s\\d[\\w.+-]*$"}, immediate
 hl.window_rule({match = {class = "[Pp]andora[Ll]auncher", title = "Minecraft Game Output"}, monitor = "DP-1", no_initial_focus = true, workspace = "2 silent"})
 hl.window_rule({match = {class = "Unity|[Uu]nity[Hh]ub-[Uu]nity-[Ee]ditor-.*"}, monitor = "DP-1", no_initial_focus = true, workspace = 3})
 hl.window_rule({match = {class = "steam", title = "Steam Big Picture Mode"}, monitor = "DP-1", fullscreen = true, workspace = 2})
-hl.window_rule({match = {initial_class = "wondershare filmora.exe", class = "wondershare filmora.exe", title = "Wondershare Filmora"}, tile = true, opacity = 1.0, no_blur = true, no_initial_focus = true, monitor = "DP-1", workspace = 2})
+hl.window_rule({match = {initial_class = "wondershare filmora.exe", class = "wondershare filmora.exe", title = "Wondershare Filmora"}, no_blur = true, monitor = "DP-1", workspace = 2})
 
 ---[===Vertical=Monitor=Apps===]---
 hl.window_rule({match = {class = "[Ss]team|[Hh]eroic|modrinth-app"}, monitor = "HDMI-A-1", workspace = "5 silent", no_initial_focus = true, suppress_event = "activatefocus"})

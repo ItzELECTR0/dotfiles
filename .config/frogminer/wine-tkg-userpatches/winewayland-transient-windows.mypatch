@@ -1,0 +1,190 @@
+Subject: [PATCH] winewayland.drv: Keep owned windows with their owner.
+
+Owned managed windows get their owner as xdg_toplevel parent, so dialogs
+float and stay above a full-screen owner. Owned popups overlaying their
+owner, like Qt's modal dimming masks, become subsurfaces instead of
+full-screen toplevels that hide every dialog. That covers full-screen
+popups within a full-screen owner and translucent ones covering any
+other owner.
+---
+diff --git a/dlls/winewayland.drv/wayland_surface.c b/dlls/winewayland.drv/wayland_surface.c
+index 5e615e0aacc..ddff15f4bc9 100644
+--- a/dlls/winewayland.drv/wayland_surface.c
++++ b/dlls/winewayland.drv/wayland_surface.c
+@@ -372,6 +372,22 @@ err:
+     ERR("Failed to assign toplevel role to wayland surface\n");
+ }
+ 
++/* Keeps owned toplevels above their owner and lets compositors treat them as dialogs. */
++void wayland_surface_set_parent(struct wayland_surface *surface, struct wayland_surface *parent)
++{
++    struct xdg_toplevel *parent_toplevel = NULL;
++
++    if (surface->role != WAYLAND_SURFACE_ROLE_TOPLEVEL || !surface->xdg_toplevel) return;
++    if (parent && parent != surface && parent->role == WAYLAND_SURFACE_ROLE_TOPLEVEL)
++        parent_toplevel = parent->xdg_toplevel;
++    if (surface->parent_toplevel == parent_toplevel) return;
++
++    TRACE("surface=%p parent=%p\n", surface, parent);
++
++    xdg_toplevel_set_parent(surface->xdg_toplevel, parent_toplevel);
++    surface->parent_toplevel = parent_toplevel;
++}
++
+ /**********************************************************************
+  *          wayland_surface_make_subsurface
+  *
+@@ -459,6 +475,7 @@ void wayland_surface_clear_role(struct wayland_surface *surface)
+         {
+             xdg_toplevel_destroy(surface->xdg_toplevel);
+             surface->xdg_toplevel = NULL;
++            surface->parent_toplevel = NULL;
+         }
+ 
+         if (surface->xdg_surface)
+diff --git a/dlls/winewayland.drv/waylanddrv.h b/dlls/winewayland.drv/waylanddrv.h
+index 0ae3c25df61..7e70ccb33b0 100644
+--- a/dlls/winewayland.drv/waylanddrv.h
++++ b/dlls/winewayland.drv/waylanddrv.h
+@@ -311,6 +311,7 @@ struct wayland_surface
+             struct xdg_toplevel_icon_v1 *xdg_toplevel_icon;
+             struct zxdg_toplevel_decoration_v1 *zxdg_toplevel_decoration_v1;
+             enum zxdg_toplevel_decoration_v1_mode decoration_mode;
++            struct xdg_toplevel *parent_toplevel;
+         };
+         struct
+         {
+@@ -351,6 +352,7 @@ void wayland_surface_make_toplevel(struct wayland_surface *surface);
+ void wayland_surface_make_subsurface(struct wayland_surface *surface,
+                                      struct wayland_surface *parent);
+ void wayland_surface_clear_role(struct wayland_surface *surface);
++void wayland_surface_set_parent(struct wayland_surface *surface, struct wayland_surface *parent);
+ void wayland_surface_attach_shm(struct wayland_surface *surface,
+                                 struct wayland_shm_buffer *shm_buffer,
+                                 HRGN surface_damage_region);
+diff --git a/dlls/winewayland.drv/window.c b/dlls/winewayland.drv/window.c
+index 2923b2b3805..200265ba411 100644
+--- a/dlls/winewayland.drv/window.c
++++ b/dlls/winewayland.drv/window.c
+@@ -367,6 +367,26 @@ static BOOL has_owned_popups(HWND hwnd)
+     return ret;
+ }
+ 
++/* Owned full-screen popups within a full-screen owner are overlays, like modal dimming masks.
++ * Over any other owner, only translucent ones covering it are, so real full-screen popups stay. */
++static BOOL overlays_owner(HWND hwnd, const RECT *rect)
++{
++    HWND owner = NtUserGetWindowRelative(hwnd, GW_OWNER);
++    struct wayland_win_data *data;
++    RECT owner_rect, overlap;
++    BOOL ret, fullscreen;
++
++    if (!owner || !(data = wayland_win_data_get(owner))) return FALSE;
++    owner_rect = data->rects.window;
++    fullscreen = data->is_fullscreen;
++    ret = !!data->wayland_surface;
++    wayland_win_data_release(data);
++
++    if (!ret || !intersect_rect(&overlap, rect, &owner_rect)) return FALSE;
++    if (fullscreen) return EqualRect(&overlap, rect);
++    return EqualRect(&overlap, &owner_rect) && (NtUserGetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED);
++}
++
+ static inline HWND get_active_window(void)
+ {
+     GUITHREADINFO info;
+@@ -379,7 +399,7 @@ static inline HWND get_active_window(void)
+  *
+  * Check if a given window should be managed
+  */
+-static BOOL is_window_managed(HWND hwnd, UINT swp_flags, BOOL fullscreen)
++static BOOL is_window_managed(HWND hwnd, UINT swp_flags, BOOL fullscreen, const RECT *rect)
+ {
+     DWORD style, ex_style;
+ 
+@@ -398,7 +418,7 @@ static BOOL is_window_managed(HWND hwnd, UINT swp_flags, BOOL fullscreen)
+         /* popup with sysmenu == caption are managed */
+         if (style & WS_SYSMENU) return TRUE;
+         /* full-screen popup windows are managed */
+-        if (fullscreen) return TRUE;
++        if (fullscreen && !overlays_owner(hwnd, rect)) return TRUE;
+     }
+     /* application windows are managed */
+     ex_style = NtUserGetWindowLongW(hwnd, GWL_EXSTYLE);
+@@ -427,7 +447,7 @@ void WAYLAND_DestroyWindow(HWND hwnd)
+  */
+ BOOL WAYLAND_WindowPosChanging(HWND hwnd, UINT swp_flags, BOOL shaped, const struct window_rects *rects)
+ {
+-    BOOL managed = is_window_managed(hwnd, swp_flags, swp_flags & WINE_SWP_FULLSCREEN);
++    BOOL managed = is_window_managed(hwnd, swp_flags, swp_flags & WINE_SWP_FULLSCREEN, &rects->window);
+     struct wayland_win_data *data = wayland_win_data_get(hwnd);
+ 
+     TRACE("hwnd %p, swp_flags %04x, shaped %u, rects %s\n", hwnd, swp_flags, shaped, debugstr_window_rects(rects));
+@@ -465,27 +485,35 @@ BOOL WAYLAND_GetWindowStyleMasks(HWND hwnd, UINT style, UINT ex_style, UINT *sty
+     return TRUE;
+ }
+ 
++static BOOL has_subsurface(struct wayland_surface *surface)
++{
++    return surface && surface->role == WAYLAND_SURFACE_ROLE_SUBSURFACE && surface->wl_subsurface;
++}
++
+ /***********************************************************************
+  *           WAYLAND_WindowPosChanged
+  */
+ void WAYLAND_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UINT swp_flags,
+                               const struct window_rects *new_rects, struct window_surface *surface)
+ {
+-    HWND owner = NtUserGetAncestor(hwnd, GA_ROOT), toplevel = owner;
++    HWND owner = NtUserGetAncestor(hwnd, GA_ROOT), toplevel = owner, parent = 0;
+     struct wayland_surface *owner_surface;
+-    struct wayland_win_data *data, *owner_data;
+-    BOOL managed, fullscreen = swp_flags & WINE_SWP_FULLSCREEN;
++    struct wayland_win_data *data, *owner_data, *parent_data;
++    BOOL managed, fullscreen = swp_flags & WINE_SWP_FULLSCREEN, expose = FALSE;
+ 
+     TRACE("hwnd %p new_rects %s after %p flags %08x\n", hwnd, debugstr_window_rects(new_rects), insert_after, swp_flags);
+ 
+     /* Get the managed state with win_data unlocked, as is_window_managed
+      * may need to query win_data information about other HWNDs and thus
+      * acquire the lock itself internally. */
+-    if (!(managed = is_window_managed(hwnd, swp_flags, fullscreen)) && surface) owner = owner_hint;
++    if ((managed = is_window_managed(hwnd, swp_flags, fullscreen, &new_rects->window)))
++        parent = NtUserGetWindowRelative(hwnd, GW_OWNER);
++    else if (surface) owner = owner_hint;
+ 
+     if (!(data = wayland_win_data_get(hwnd))) return;
+     owner_data = owner && owner != hwnd ? wayland_win_data_get(owner) : NULL;
+     owner_surface = owner_data ? owner_data->wayland_surface : NULL;
++    parent_data = parent && parent != hwnd ? wayland_win_data_get(parent) : NULL;
+ 
+     data->rects = *new_rects;
+     data->is_fullscreen = fullscreen;
+@@ -500,14 +528,25 @@ void WAYLAND_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UIN
+             data->wayland_surface = NULL;
+         }
+     }
+-    else if (wayland_win_data_create_wayland_surface(data, owner_surface))
++    else
+     {
+-        wayland_win_data_update_wayland_state(data);
++        BOOL had_subsurface = has_subsurface(data->wayland_surface);
++
++        if (wayland_win_data_create_wayland_surface(data, owner_surface))
++        {
++            wayland_surface_set_parent(data->wayland_surface, parent_data ? parent_data->wayland_surface : NULL);
++            wayland_win_data_update_wayland_state(data);
++        }
++        /* Unlike toplevels, new subsurfaces get no configure event to present existing content. */
++        expose = !had_subsurface && has_subsurface(data->wayland_surface);
+     }
+ 
++    if (parent_data) wayland_win_data_release(parent_data);
+     if (owner_data) wayland_win_data_release(owner_data);
+     wayland_win_data_release(data);
+ 
++    if (expose) NtUserExposeWindowSurface(hwnd, 0, NULL);
++
+     if (toplevel != hwnd && !(swp_flags & SWP_NOZORDER))
+         wayland_restack_client_surfaces(toplevel);
+ }

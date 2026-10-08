@@ -1,0 +1,65 @@
+Subject: [PATCH] wined3d: Report the real IDs and name of cards missing from the driver DB.
+
+An unknown card was reported as the closest known model, so apps that look
+up the GPU by PCI ID or name (Filmora's GPU check) saw a different card. The
+guessed card now only provides driver details.
+---
+diff --git a/dlls/wined3d/adapter_gl.c b/dlls/wined3d/adapter_gl.c
+index 12f7bb18631..99d679f6c9e 100644
+--- a/dlls/wined3d/adapter_gl.c
++++ b/dlls/wined3d/adapter_gl.c
+@@ -1018,6 +1018,33 @@ static const struct wined3d_gpu_description *query_gpu_description(const struct
+     return gpu_description;
+ }
+ 
++/* A card missing from the driver DB still reports its own IDs and name, the
++ * guessed card only provides the driver details. */
++static void use_reported_gpu_identity(struct wined3d_caps_gl_ctx *ctx, const char *gl_renderer)
++{
++    const struct wined3d_gl_info *gl_info = ctx->gl_info;
++    GLuint vendor, device;
++    size_t len;
++
++    if (!gl_info->supported[WGL_WINE_QUERY_RENDERER]
++            || !GL_EXTCALL(wglQueryCurrentRendererIntegerWINE(WGL_RENDERER_VENDOR_ID_WINE, &vendor))
++            || !GL_EXTCALL(wglQueryCurrentRendererIntegerWINE(WGL_RENDERER_DEVICE_ID_WINE, &device)))
++        return;
++    if (vendor != ctx->gpu_description->vendor || !device || device > 0xffff)
++        return;
++
++    len = strcspn(gl_renderer, "/(");
++    while (len && gl_renderer[len - 1] == ' ')
++        --len;
++    snprintf(ctx->reported_gpu_name, sizeof(ctx->reported_gpu_name), "%.*s", (int)len, gl_renderer);
++
++    ctx->reported_gpu = *ctx->gpu_description;
++    ctx->reported_gpu.device = device;
++    ctx->reported_gpu.description = ctx->reported_gpu_name;
++    ctx->gpu_description = &ctx->reported_gpu;
++    TRACE("Using reported card %04x:%04x %s.\n", vendor, device, debugstr_a(ctx->reported_gpu_name));
++}
++
+ /* Context activation is done by the caller. */
+ static void fixup_extensions(struct wined3d_gl_info *gl_info, struct wined3d_caps_gl_ctx *ctx,
+         const char *gl_renderer, enum wined3d_gl_vendor gl_vendor)
+@@ -3814,6 +3841,7 @@ static BOOL wined3d_adapter_init_gl_caps(struct wined3d_adapter_gl *adapter_gl,
+             ERR("Card %04x:%04x not found in driver DB.\n", vendor, device);
+             return FALSE;
+         }
++        use_reported_gpu_identity(caps_gl_ctx, gl_renderer_str);
+     }
+     fixup_extensions(gl_info, caps_gl_ctx, gl_renderer_str, gl_vendor);
+ 
+diff --git a/dlls/wined3d/wined3d_gl.h b/dlls/wined3d/wined3d_gl.h
+index c9c7118c59e..cb631467fd5 100644
+--- a/dlls/wined3d/wined3d_gl.h
++++ b/dlls/wined3d/wined3d_gl.h
+@@ -803,6 +803,8 @@ struct wined3d_caps_gl_ctx
+     GLuint test_program_id;
+ 
+     const struct wined3d_gpu_description *gpu_description;
++    struct wined3d_gpu_description reported_gpu;
++    char reported_gpu_name[128];
+     UINT64 vram_bytes;
+ };
+ 

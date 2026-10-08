@@ -1,0 +1,144 @@
+Subject: [PATCH] ntdll: Defer cyclic DLL process attach
+
+Defer initialization of a newly loaded DLL when one of its dependencies is
+still in process attach. This lets the active dependency finish initialization
+before the dependent DLL entry point runs.
+--- a/dlls/ntdll/loader.c
++++ b/dlls/ntdll/loader.c
+@@ -140,6 +140,9 @@
+     struct file_id        id;
+     ULONG                 CheckSum;
+     BOOL                  system;
++    LIST_ENTRY            deferred_attach;
++    LPVOID                deferred_reserved;
++    BOOL                  deferred_load_ref;
+ } WINE_MODREF;
+ 
+ static UINT tls_module_count = 32;     /* number of modules with TLS directory */
+@@ -187,11 +190,17 @@
+ 
+ static WINE_MODREF *cached_modref;
+ static WINE_MODREF *last_failed_modref;
++static LIST_ENTRY deferred_modules = { &deferred_modules, &deferred_modules };
++static unsigned int process_attach_depth;
++static BOOL draining_deferred_modules;
+ 
+ static LDR_DDAG_NODE *node_ntdll, *node_kernel32;
+ 
+ static NTSTATUS load_dll( const WCHAR *load_path, const WCHAR *libname, DWORD flags, WINE_MODREF** pwm, BOOL system );
+ static NTSTATUS process_attach( LDR_DDAG_NODE *node, LPVOID lpReserved );
++static NTSTATUS process_attach_node( LDR_DDAG_NODE *node, LPVOID lpReserved );
++static BOOL has_in_progress_dependency( LDR_DDAG_NODE *node );
++static NTSTATUS drain_deferred_modules(void);
+ static FARPROC find_ordinal_export( HMODULE module, const IMAGE_EXPORT_DIRECTORY *exports,
+                                     DWORD exp_size, DWORD ordinal, LPCWSTR load_path,
+                                     WINE_MODREF *importer, BOOL is_dynamic );
+@@ -1541,6 +1550,7 @@
+     wm->ldr.DllBase       = hModule;
+     wm->ldr.SizeOfImage   = nt->OptionalHeader.SizeOfImage;
+     wm->ldr.Flags         = LDR_DONT_RESOLVE_REFS | (builtin ? LDR_WINE_INTERNAL : 0);
++    InitializeListHead( &wm->deferred_attach );
+     wm->ldr.TlsIndex      = 0;
+     wm->ldr.LoadCount     = 1;
+     wm->CheckSum          = nt->OptionalHeader.CheckSum;
+@@ -1760,7 +1770,7 @@
+  *
+  * The loader_section must be locked while calling this function.
+  */
+-static NTSTATUS process_attach( LDR_DDAG_NODE *node, LPVOID lpReserved )
++static NTSTATUS process_attach_node( LDR_DDAG_NODE *node, LPVOID lpReserved )
+ {
+     NTSTATUS status = STATUS_SUCCESS;
+     LDR_DATA_TABLE_ENTRY *mod;
+@@ -1781,6 +1791,22 @@
+          || ( wm->ldr.Flags & LDR_PROCESS_ATTACHED ) )
+         return status;
+ 
++    if (has_in_progress_dependency( node ))
++    {
++        if (IsListEmpty( &wm->deferred_attach ))
++        {
++            InsertTailList( &deferred_modules, &wm->deferred_attach );
++            wm->deferred_reserved = lpReserved;
++            if (wm->ldr.LoadCount != -1 && !wm->deferred_load_ref)
++            {
++                wm->ldr.LoadCount++;
++                wm->deferred_load_ref = TRUE;
++            }
++            TRACE( "deferring process attach for %s\n", debugstr_w(wm->ldr.BaseDllName.Buffer) );
++        }
++        return status;
++    }
++
+     TRACE("(%s,%p) - START\n", debugstr_w(wm->ldr.BaseDllName.Buffer), lpReserved );
+ 
+     /* Tag current MODREF to prevent recursive loop */
+@@ -1823,6 +1849,68 @@
+     return status;
+ }
+ 
++
++static BOOL has_in_progress_dependency( LDR_DDAG_NODE *node )
++{
++    SINGLE_LIST_ENTRY *entry;
++    LDR_DEPENDENCY *dep;
++    LDR_DATA_TABLE_ENTRY *mod;
++
++    if (!(entry = node->Dependencies.Tail)) return FALSE;
++    do
++    {
++        entry = entry->Next;
++        dep = CONTAINING_RECORD( entry, LDR_DEPENDENCY, dependency_to_entry );
++        mod = CONTAINING_RECORD( dep->dependency_to->Modules.Flink, LDR_DATA_TABLE_ENTRY, NodeModuleLink );
++        if (mod->Flags & LDR_LOAD_IN_PROGRESS) return TRUE;
++    } while (entry != node->Dependencies.Tail);
++    return FALSE;
++}
++
++
++static NTSTATUS drain_deferred_modules(void)
++{
++    WINE_MODREF *wm;
++    NTSTATUS status, ret = STATUS_SUCCESS;
++
++    if (draining_deferred_modules) return STATUS_SUCCESS;
++    draining_deferred_modules = TRUE;
++    while (!IsListEmpty( &deferred_modules ))
++    {
++        wm = CONTAINING_RECORD( RemoveHeadList( &deferred_modules ), WINE_MODREF, deferred_attach );
++        InitializeListHead( &wm->deferred_attach );
++        status = process_attach( wm->ldr.DdagNode, wm->deferred_reserved );
++        wm->deferred_reserved = NULL;
++        if (status != STATUS_SUCCESS)
++        {
++            ERR( "deferred initialization of %s failed, status %lx\n", debugstr_w(wm->ldr.BaseDllName.Buffer), status );
++            if (ret == STATUS_SUCCESS) ret = status;
++        }
++        if (wm->deferred_load_ref)
++        {
++            wm->deferred_load_ref = FALSE;
++            LdrUnloadDll( wm->ldr.DllBase );
++        }
++    }
++    draining_deferred_modules = FALSE;
++    return ret;
++}
++
++
++static NTSTATUS process_attach( LDR_DDAG_NODE *node, LPVOID lpReserved )
++{
++    NTSTATUS status, deferred_status;
++
++    process_attach_depth++;
++    status = process_attach_node( node, lpReserved );
++    if (!--process_attach_depth && !draining_deferred_modules)
++    {
++        deferred_status = drain_deferred_modules();
++        if (status == STATUS_SUCCESS) status = deferred_status;
++    }
++    return status;
++}
++
+ 
+ /*************************************************************************
+  *		process_detach

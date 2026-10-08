@@ -1,0 +1,189 @@
+Subject: [PATCH] d2d1: Fix rotated arcs and rounding noise in path geometry.
+
+The arc center was mapped back with column-vector math against a row-vector
+matrix, so any arc with a rotation angle came out as a loop. Points a few
+ulps apart are merged now, and self intersections within rounding error of
+a segment end snap to it, their noise made miter spikes and broke the fill
+triangulation. The triangulation also fails instead of recursing forever
+when rounding leaves a vertex on an edge. Fixes Adobe Audition dialog
+buttons and its Files panel.
+---
+diff --git a/dlls/d2d1/geometry.c b/dlls/d2d1/geometry.c
+index b6903d01024..fe25f55d7db 100644
+--- a/dlls/d2d1/geometry.c
++++ b/dlls/d2d1/geometry.c
+@@ -979,12 +979,21 @@ static BOOL d2d_figure_insert_vertex(struct d2d_figure *figure, size_t idx, D2D1
+     return TRUE;
+ }
+ 
++/* Points this close apart are rounding noise, a segment between them has no
++ * meaningful direction. */
++static bool d2d_point_nearly_equal(const D2D1_POINT_2F *a, const D2D1_POINT_2F *b)
++{
++    float scale = max(max(fabsf(a->x), fabsf(a->y)), 1.0f) * 1.0e-6f;
++
++    return fabsf(a->x - b->x) <= scale && fabsf(a->y - b->y) <= scale;
++}
++
+ static bool d2d_figure_add_vertex(struct d2d_figure *figure, D2D1_POINT_2F vertex)
+ {
+     size_t last = figure->vertex_count - 1;
+ 
+     if (figure->vertex_count && figure->vertex_types[last] == D2D_VERTEX_TYPE_LINE
+-            && !memcmp(&figure->vertices[last], &vertex, sizeof(vertex)))
++            && d2d_point_nearly_equal(&figure->vertices[last], &vertex))
+         return true;
+ 
+     if (!d2d_array_reserve((void **)&figure->vertices, &figure->vertices_size,
+@@ -1312,8 +1321,8 @@ static int d2d_arc_to_bezier(const D2D_POINT_2F *start_point, const D2D1_ARC_SEG
+     m._32 = 0.5f * (arc->point.y + start_point->y);
+     if (!zero_center)
+     {
+-        m._31 += (m._11 * center.x + m._12 * center.y);
+-        m._32 += (m._21 * center.x + m._22 * center.y);
++        m._31 += (m._11 * center.x + m._21 * center.y);
++        m._32 += (m._12 * center.x + m._22 * center.y);
+     }
+ 
+     cPieces = d2d_arc_get_piece_count(&ptStart, &ptEnd, large_arc, sweep_up, &rCosArcAngle, &rSinArcAngle);
+@@ -1433,10 +1442,15 @@ static void d2d_figure_end(struct d2d_figure *figure, D2D1_FIGURE_END figure_end
+ {
+     d2d_figure_produce_vertices(figure);
+ 
+-    if (memcmp(&figure->vertices[0], &figure->vertices[figure->vertex_count - 1], sizeof(*figure->vertices)))
++    if (!d2d_point_nearly_equal(&figure->vertices[0], &figure->vertices[figure->vertex_count - 1]))
++    {
+         figure->vertex_types[figure->vertex_count - 1] = D2D_VERTEX_TYPE_LINE;
++    }
+     else
++    {
++        figure->vertices[figure->vertex_count - 1] = figure->vertices[0];
+         figure->vertex_types[figure->vertex_count - 1] = D2D_VERTEX_TYPE_END;
++    }
+     if (figure_end == D2D1_FIGURE_END_CLOSED)
+         figure->flags |= D2D_FIGURE_FLAG_CLOSED;
+ }
+@@ -2289,6 +2303,7 @@ static BOOL d2d_cdt_insert_segment(struct d2d_cdt *cdt, struct d2d_geometry *geo
+ {
+     struct d2d_cdt_edge_ref base_edge, current, new_origin, next, target;
+     size_t current_destination, current_origin;
++    D2D1_POINT_2F v_edge, v_end;
+ 
+     for (current = *origin;; current = next)
+     {
+@@ -2308,6 +2323,14 @@ static BOOL d2d_cdt_insert_segment(struct d2d_cdt *cdt, struct d2d_geometry *geo
+                 && (cdt->vertices[current_destination].y > cdt->vertices[current_origin].y)
+                 == (cdt->vertices[end_vertex].y > cdt->vertices[current_origin].y))
+         {
++            d2d_point_subtract(&v_edge, &cdt->vertices[current_destination], &cdt->vertices[current_origin]);
++            d2d_point_subtract(&v_end, &cdt->vertices[end_vertex], &cdt->vertices[current_origin]);
++            /* Rounding can leave the end vertex on the edge itself, following it would loop. */
++            if (d2d_point_dot(&v_edge, &v_edge) > d2d_point_dot(&v_end, &v_end))
++            {
++                ERR("Segment overlaps an edge.\n");
++                return FALSE;
++            }
+             d2d_cdt_edge_sym(&new_origin, &current);
+             return d2d_cdt_insert_segment(cdt, geometry, &new_origin, edge, end_vertex);
+         }
+@@ -2433,6 +2456,29 @@ static BOOL d2d_geometry_intersections_add(struct d2d_geometry_intersections *i,
+     return TRUE;
+ }
+ 
++/* Splitting a segment within rounding error of an end would only add a near
++ * duplicate vertex, which the triangulation can't handle. */
++static void d2d_geometry_snap_intersection(D2D1_POINT_2F *intersection, const D2D1_POINT_2F *p0,
++        const D2D1_POINT_2F *p1, const D2D1_POINT_2F *q0, const D2D1_POINT_2F *q1)
++{
++    const D2D1_POINT_2F *ends[] = {p0, p1, q0, q1};
++    unsigned int i;
++
++    for (i = 0; i < ARRAY_SIZE(ends); ++i)
++    {
++        if (d2d_point_nearly_equal(intersection, ends[i]))
++        {
++            *intersection = *ends[i];
++            return;
++        }
++    }
++}
++
++static bool d2d_point_is_segment_end(const D2D1_POINT_2F *p, const D2D1_POINT_2F *p0, const D2D1_POINT_2F *p1)
++{
++    return (p->x == p0->x && p->y == p0->y) || (p->x == p1->x && p->y == p1->y);
++}
++
+ static int __cdecl d2d_geometry_intersections_compare(const void *a, const void *b)
+ {
+     const struct d2d_geometry_intersection *i0 = a;
+@@ -2487,11 +2533,14 @@ static BOOL d2d_geometry_intersect_line_line(struct d2d_geometry *geometry,
+ 
+     intersection.x = p[0]->x + v_p.x * s;
+     intersection.y = p[0]->y + v_p.y * s;
++    d2d_geometry_snap_intersection(&intersection, p[0], p[1], q[0], q[1]);
+ 
+-    if (s > 0.0f && s < 1.0f && !d2d_geometry_intersections_add(intersections, idx_p, s, intersection))
++    if (s > 0.0f && s < 1.0f && !d2d_point_is_segment_end(&intersection, p[0], p[1])
++            && !d2d_geometry_intersections_add(intersections, idx_p, s, intersection))
+         return FALSE;
+ 
+-    if (t > 0.0f && t < 1.0f && !d2d_geometry_intersections_add(intersections, idx_q, t, intersection))
++    if (t > 0.0f && t < 1.0f && !d2d_point_is_segment_end(&intersection, q[0], q[1])
++            && !d2d_geometry_intersections_add(intersections, idx_q, t, intersection))
+         return FALSE;
+ 
+     return TRUE;
+@@ -2513,11 +2562,14 @@ static BOOL d2d_geometry_add_bezier_line_intersections(struct d2d_geometry *geom
+         return TRUE;
+ 
+     d2d_point_lerp(&intersection, q[0], q[1], t);
++    d2d_geometry_snap_intersection(&intersection, p[0], p[2], q[0], q[1]);
+ 
+-    if (s > 0.0f && s < 1.0f && !d2d_geometry_intersections_add(intersections, idx_p, s, intersection))
++    if (s > 0.0f && s < 1.0f && !d2d_point_is_segment_end(&intersection, p[0], p[2])
++            && !d2d_geometry_intersections_add(intersections, idx_p, s, intersection))
+         return FALSE;
+ 
+-    if (t > 0.0f && t < 1.0f && !d2d_geometry_intersections_add(intersections, idx_q, t, intersection))
++    if (t > 0.0f && t < 1.0f && !d2d_point_is_segment_end(&intersection, q[0], q[1])
++            && !d2d_geometry_intersections_add(intersections, idx_q, t, intersection))
+         return FALSE;
+ 
+     return TRUE;
+@@ -2632,11 +2684,12 @@ static BOOL d2d_geometry_intersect_bezier_bezier(struct d2d_geometry *geometry,
+     if (end_p - start_p < 1e-3f)
+     {
+         d2d_point_calculate_bezier(&intersection, p[0], p[1], p[2], centre_p);
+-        if (start_p > 0.0f && end_p < 1.0f && !d2d_geometry_intersections_add(intersections,
+-                idx_p, centre_p, intersection))
++        d2d_geometry_snap_intersection(&intersection, p[0], p[2], q[0], q[2]);
++        if (start_p > 0.0f && end_p < 1.0f && !d2d_point_is_segment_end(&intersection, p[0], p[2])
++                && !d2d_geometry_intersections_add(intersections, idx_p, centre_p, intersection))
+             return FALSE;
+-        if (start_q > 0.0f && end_q < 1.0f && !d2d_geometry_intersections_add(intersections,
+-                idx_q, centre_q, intersection))
++        if (start_q > 0.0f && end_q < 1.0f && !d2d_point_is_segment_end(&intersection, q[0], q[2])
++                && !d2d_geometry_intersections_add(intersections, idx_q, centre_q, intersection))
+             return FALSE;
+         return TRUE;
+     }
+@@ -2661,7 +2714,7 @@ static BOOL d2d_geometry_apply_intersections(struct d2d_geometry *geometry,
+         struct d2d_geometry_intersections *intersections)
+ {
+     size_t vertex_offset, control_offset, next, i;
+-    struct d2d_geometry_intersection *inter;
++    struct d2d_geometry_intersection *inter, *prev;
+     enum d2d_vertex_type vertex_type;
+     const D2D1_POINT_2F *p[3];
+     struct d2d_figure *figure;
+@@ -2678,6 +2731,10 @@ static BOOL d2d_geometry_apply_intersections(struct d2d_geometry *geometry,
+         vertex_type = figure->vertex_types[inter->vertex_idx + vertex_offset];
+         if (!d2d_vertex_type_is_bezier(vertex_type))
+         {
++            prev = i ? &intersections->intersections[i - 1] : NULL;
++            if (prev && prev->figure_idx == inter->figure_idx && prev->vertex_idx == inter->vertex_idx
++                    && prev->p.x == inter->p.x && prev->p.y == inter->p.y)
++                continue;
+             if (!d2d_figure_insert_vertex(&geometry->u.path.figures[inter->figure_idx],
+                     inter->vertex_idx + vertex_offset + 1, inter->p))
+                 return FALSE;

@@ -1,0 +1,212 @@
+Subject: [PATCH] win32u, winewayland.drv: Fix the multi-monitor layout.
+
+Wayland output modes are in hardware orientation, so rotated outputs now
+swap them for the layout, monitor rects and display modes. win32u also
+dropped the position of outputs reporting a single mode, stacking every
+secondary monitor at the origin, and listed portrait virtual modes in
+landscape, so restoring the current mode failed.
+---
+diff --git a/dlls/win32u/sysparams.c b/dlls/win32u/sysparams.c
+index a658736b1a1..6a798bfc129 100644
+--- a/dlls/win32u/sysparams.c
++++ b/dlls/win32u/sysparams.c
+@@ -2180,14 +2180,14 @@ static DEVMODEW *get_virtual_modes( const DEVMODEW *initial, const DEVMODEW *max
+             count += add_virtual_mode( modes, count, &mode );
+         }
+ 
+-        mode.dmPelsWidth = vertical ? initial->dmPelsHeight : initial->dmPelsWidth;
+-        mode.dmPelsHeight = vertical ? initial->dmPelsWidth : initial->dmPelsHeight;
++        mode.dmPelsWidth = initial->dmPelsWidth;
++        mode.dmPelsHeight = initial->dmPelsHeight;
+         count += add_virtual_mode( modes, count, &mode );
+ 
+         if (maximum->dmPelsWidth != initial->dmPelsWidth || maximum->dmPelsHeight != initial->dmPelsHeight)
+         {
+-            mode.dmPelsWidth = vertical ? maximum->dmPelsHeight : maximum->dmPelsWidth;
+-            mode.dmPelsHeight = vertical ? maximum->dmPelsWidth : maximum->dmPelsHeight;
++            mode.dmPelsWidth = maximum->dmPelsWidth;
++            mode.dmPelsHeight = maximum->dmPelsHeight;
+             count += add_virtual_mode( modes, count, &mode );
+         }
+     }
+@@ -2218,6 +2218,9 @@ static void add_modes( const DEVMODEW *current, UINT host_modes_count, const DEV
+     }
+ 
+     physical = modes_count == 1 ? *modes : *current;
++    /* Host modes have no position, which only the current mode carries */
++    physical.dmFields |= current->dmFields & DM_POSITION;
++    physical.dmPosition = current->dmPosition;
+     if (ctx->is_primary) ctx->primary = *current;
+ 
+     detached.dmPelsWidth = 0;
+diff --git a/dlls/winewayland.drv/display.c b/dlls/winewayland.drv/display.c
+index 1d46d64df6f..a58bcdb90a8 100644
+--- a/dlls/winewayland.drv/display.c
++++ b/dlls/winewayland.drv/display.c
+@@ -38,6 +38,7 @@ WINE_DEFAULT_DEBUG_CHANNEL(waylanddrv);
+ struct output_info
+ {
+     int x, y;
++    int width, height;
+     struct wayland_output_state *output;
+ };
+ 
+@@ -59,10 +60,8 @@ static int output_info_cmp_primary_x_y(const void *va, const void *vb)
+ 
+ static inline BOOL output_info_overlap(struct output_info *a, struct output_info *b)
+ {
+-    return b->x < a->x + a->output->current_mode->width &&
+-           b->x + b->output->current_mode->width > a->x &&
+-           b->y < a->y + a->output->current_mode->height &&
+-           b->y + b->output->current_mode->height > a->y;
++    return b->x < a->x + a->width && b->x + b->width > a->x &&
++           b->y < a->y + a->height && b->y + b->height > a->y;
+ }
+ 
+ /* Map a point to one of the four quadrants of our 2d coordinate space:
+@@ -144,16 +143,14 @@ static BOOL output_info_array_resolve_overlaps(struct wl_array *output_info_arra
+             rel_x = (move->output->logical_x - anchor->output->logical_x +
+                      (x_use_end ? move->output->logical_w : 0)) /
+                     (double)anchor->output->logical_w;
+-            move->x = anchor->x + anchor->output->current_mode->width * rel_x -
+-                      (x_use_end ? move->output->current_mode->width : 0);
++            move->x = anchor->x + anchor->width * rel_x - (x_use_end ? move->width : 0);
+ 
+             /* Similarly for the Y axis. */
+             y_use_end = move->output->logical_y < anchor->output->logical_y;
+             rel_y = (move->output->logical_y - anchor->output->logical_y +
+                      (y_use_end ? move->output->logical_h : 0)) /
+                     (double)anchor->output->logical_h;
+-            move->y = anchor->y + anchor->output->current_mode->height * rel_y -
+-                      (y_use_end ? move->output->current_mode->height : 0);
++            move->y = anchor->y + anchor->height * rel_y - (y_use_end ? move->height : 0);
+         }
+     }
+ 
+@@ -171,6 +168,8 @@ static void output_info_array_arrange_physical_coords(struct wl_array *output_in
+     {
+         info->x = info->output->logical_x;
+         info->y = info->output->logical_y;
++        info->width = wayland_output_mode_width(info->output, info->output->current_mode);
++        info->height = wayland_output_mode_height(info->output, info->output->current_mode);
+     }
+ 
+     /* Try to iteratively resolve overlaps, but be defensive and set an upper
+@@ -211,8 +210,7 @@ static void wayland_add_device_monitor(const struct gdi_device_manager *device_m
+     struct gdi_monitor monitor = {0};
+ 
+     SetRect(&monitor.rc_monitor, output_info->x, output_info->y,
+-            output_info->x + output_info->output->current_mode->width,
+-            output_info->y + output_info->output->current_mode->height);
++            output_info->x + output_info->width, output_info->y + output_info->height);
+     OffsetRect(&monitor.rc_monitor, -primary->x, -primary->y);
+ 
+     /* We don't have a direct way to get the work area in Wayland. */
+@@ -224,15 +222,16 @@ static void wayland_add_device_monitor(const struct gdi_device_manager *device_m
+     device_manager->add_monitor(&monitor, param);
+ }
+ 
+-static void populate_devmode(struct wayland_output_mode *output_mode, DEVMODEW *mode)
++static void populate_devmode(struct wayland_output_state *output, struct wayland_output_mode *output_mode,
++                             DEVMODEW *mode)
+ {
+     mode->dmFields = DM_DISPLAYORIENTATION | DM_BITSPERPEL | DM_PELSWIDTH | DM_PELSHEIGHT |
+                      DM_DISPLAYFLAGS | DM_DISPLAYFREQUENCY;
+     mode->dmDisplayOrientation = DMDO_DEFAULT;
+     mode->dmDisplayFlags = 0;
+     mode->dmBitsPerPel = 32;
+-    mode->dmPelsWidth = output_mode->width;
+-    mode->dmPelsHeight = output_mode->height;
++    mode->dmPelsWidth = wayland_output_mode_width(output, output_mode);
++    mode->dmPelsHeight = wayland_output_mode_height(output, output_mode);
+     /* Round the refresh rate to calculate the win32 display frequency. */
+     mode->dmDisplayFrequency = (output_mode->refresh + 500) / 1000;
+ }
+@@ -248,7 +247,7 @@ static void wayland_add_device_modes(const struct gdi_device_manager *device_man
+     if (!(modes = malloc(output_info->output->modes_count * sizeof(*modes))))
+         return;
+ 
+-    populate_devmode(output_info->output->current_mode, &current);
++    populate_devmode(output_info->output, output_info->output->current_mode, &current);
+     current.dmFields |= DM_POSITION;
+     current.dmPosition.x = output_info->x - primary->x;
+     current.dmPosition.y = output_info->y - primary->y;
+@@ -257,7 +256,7 @@ static void wayland_add_device_modes(const struct gdi_device_manager *device_man
+                       struct wayland_output_mode, entry)
+     {
+         DEVMODEW mode = {.dmSize = sizeof(mode)};
+-        populate_devmode(output_mode, &mode);
++        populate_devmode(output_info->output, output_mode, &mode);
+         modes[modes_count++] = mode;
+     }
+ 
+diff --git a/dlls/winewayland.drv/wayland_output.c b/dlls/winewayland.drv/wayland_output.c
+index f76881a1770..c88a4a3c675 100644
+--- a/dlls/winewayland.drv/wayland_output.c
++++ b/dlls/winewayland.drv/wayland_output.c
+@@ -39,6 +39,7 @@ static uint32_t next_output_id = 0;
+ #define WAYLAND_OUTPUT_CHANGED_NAME       0x02
+ #define WAYLAND_OUTPUT_CHANGED_LOGICAL_XY 0x04
+ #define WAYLAND_OUTPUT_CHANGED_LOGICAL_WH 0x08
++#define WAYLAND_OUTPUT_CHANGED_ROTATED    0x10
+ 
+ /**********************************************************************
+  *          Output handling
+@@ -167,14 +168,17 @@ static void wayland_output_done(struct wayland_output *output)
+         output->current.logical_h = output->pending.logical_h;
+     }
+ 
++    if (output->pending_flags & WAYLAND_OUTPUT_CHANGED_ROTATED)
++        output->current.rotated = output->pending.rotated;
++
+     output->pending_flags = 0;
+ 
+     /* Ensure the logical dimensions have sane values. */
+     if ((!output->current.logical_w || !output->current.logical_h) &&
+         output->current.current_mode)
+     {
+-        output->current.logical_w = output->current.current_mode->width;
+-        output->current.logical_h = output->current.current_mode->height;
++        output->current.logical_w = wayland_output_mode_width(&output->current, output->current.current_mode);
++        output->current.logical_h = wayland_output_mode_height(&output->current, output->current.current_mode);
+     }
+ 
+     pthread_mutex_unlock(&process_wayland.output_mutex);
+@@ -200,6 +204,11 @@ static void output_handle_geometry(void *data, struct wl_output *wl_output,
+                                    const char *make, const char *model,
+                                    int32_t output_transform)
+ {
++    struct wayland_output *output = data;
++
++    /* Modes are in hardware orientation, odd transforms rotate by 90 or 270 degrees. */
++    output->pending.rotated = output_transform & 1;
++    output->pending_flags |= WAYLAND_OUTPUT_CHANGED_ROTATED;
+ }
+ 
+ static void output_handle_mode(void *data, struct wl_output *wl_output,
+diff --git a/dlls/winewayland.drv/waylanddrv.h b/dlls/winewayland.drv/waylanddrv.h
+index 42e5aeafe53..2cf77cf46b0 100644
+--- a/dlls/winewayland.drv/waylanddrv.h
++++ b/dlls/winewayland.drv/waylanddrv.h
+@@ -215,8 +215,21 @@ struct wayland_output_state
+     char *name;
+     int logical_x, logical_y;
+     int logical_w, logical_h;
++    BOOL rotated;
+ };
+ 
++static inline int wayland_output_mode_width(const struct wayland_output_state *output,
++                                            const struct wayland_output_mode *mode)
++{
++    return output->rotated ? mode->height : mode->width;
++}
++
++static inline int wayland_output_mode_height(const struct wayland_output_state *output,
++                                             const struct wayland_output_mode *mode)
++{
++    return output->rotated ? mode->width : mode->height;
++}
++
+ struct wayland_output
+ {
+     struct wl_list link;

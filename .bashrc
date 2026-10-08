@@ -45,3 +45,9 @@ grok() {
   node "/usr/lib/node_modules/unsnooze/bin/unsnooze.js" _run grok "$@"
 }
 # <<< unsnooze <<<
+# >>> Photon CLI >>>
+case ":$PATH:" in
+  *:'/home/ELECTRO/.photon/bin':*) ;;
+  *) export PATH="$PATH":'/home/ELECTRO/.photon/bin' ;;
+esac
+# <<< Photon CLI <<<

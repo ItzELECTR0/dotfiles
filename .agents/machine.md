@@ -34,9 +34,10 @@ Several escalation paths are installed. Never escalate on your own initiative: a
 exact command for the user to run. `id` will tell you what the account can actually do if you need to
 know.
 
-SELinux is enabled and currently permissive, but the config file selects enforcing, so a reboot can
-start denying what works today. If something fails only as a privileged or containerised operation,
-check `journalctl -t audit` before blaming the code.
+SELinux is enabled and permissive only because the kernel command line carries `enforcing=0`.
+`/etc/selinux/config` already selects enforcing, so dropping that flag flips the machine. There is no
+auditd: denials land in the kernel log, readable with `journalctl -k -g 'avc: +denied'`. If something
+fails only as a privileged or containerised operation, check there before blaming the code.
 
 ## Locale and time
 
