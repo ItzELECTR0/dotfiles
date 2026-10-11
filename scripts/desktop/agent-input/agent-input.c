@@ -121,15 +121,54 @@ static int find_keysym(xkb_keysym_t sym, struct keypos *out) {
     return -1;
 }
 
+static xkb_mod_mask_t modifier_mask(const char *name) {
+    static const struct {
+        const char *alias, *mod;
+    } mods[] = {{"ctrl", XKB_MOD_NAME_CTRL},  {"control", XKB_MOD_NAME_CTRL}, {"shift", XKB_MOD_NAME_SHIFT},
+                {"alt", XKB_MOD_NAME_ALT},    {"super", XKB_MOD_NAME_LOGO},   {"logo", XKB_MOD_NAME_LOGO},
+                {"altgr", "Mod5"}};
+    for (size_t i = 0; i < sizeof(mods) / sizeof(mods[0]); i++) {
+        if (strcasecmp(name, mods[i].alias))
+            continue;
+        xkb_mod_index_t idx = xkb_keymap_mod_get_index(keymap, mods[i].mod);
+        return idx == XKB_MOD_INVALID ? 0 : 1u << idx;
+    }
+    return 0;
+}
+
 static void set_mods(xkb_mod_mask_t mods, xkb_layout_index_t layout) {
     zwp_virtual_keyboard_v1_modifiers(kb, mods, 0, 0, layout);
 }
 
+static void send_key(xkb_keycode_t code, enum wl_keyboard_key_state state) {
+    zwp_virtual_keyboard_v1_key(kb, now_ms(), code - 8, state);
+}
+
+// Modifiers held down with the press command, across other commands such as clicks.
+static xkb_mod_mask_t held;
+
+// Presses the real keys behind a modifier mask, for clients that track key state rather than masks (Wine).
+static void modifier_keys(xkb_mod_mask_t mods, enum wl_keyboard_key_state state) {
+    static const struct {
+        const char *alias, *keysym;
+    } keys[] = {{"shift", "Shift_L"}, {"ctrl", "Control_L"}, {"alt", "Alt_L"}, {"super", "Super_L"},
+                {"altgr", "ISO_Level3_Shift"}};
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+        struct keypos key;
+        if ((mods & modifier_mask(keys[i].alias)) &&
+            find_keysym(xkb_keysym_from_name(keys[i].keysym, XKB_KEYSYM_NO_FLAGS), &key) == 0)
+            send_key(key.code, state);
+    }
+}
+
 static void tap(const struct keypos *key, xkb_mod_mask_t extra) {
-    set_mods(key->mods | extra, key->layout);
-    zwp_virtual_keyboard_v1_key(kb, now_ms(), key->code - 8, WL_KEYBOARD_KEY_STATE_PRESSED);
-    zwp_virtual_keyboard_v1_key(kb, now_ms(), key->code - 8, WL_KEYBOARD_KEY_STATE_RELEASED);
-    set_mods(0, 0);
+    xkb_mod_mask_t mods = (key->mods | extra) & ~held;
+    modifier_keys(mods, WL_KEYBOARD_KEY_STATE_PRESSED);
+    set_mods(held | mods, key->layout);
+    send_key(key->code, WL_KEYBOARD_KEY_STATE_PRESSED);
+    send_key(key->code, WL_KEYBOARD_KEY_STATE_RELEASED);
+    modifier_keys(mods, WL_KEYBOARD_KEY_STATE_RELEASED);
+    set_mods(held, 0);
     wl_display_flush(display);
     usleep(key_delay_us);
 }
@@ -180,18 +219,25 @@ static int cmd_type(const char *text, char *err, size_t errlen) {
     return 0;
 }
 
-static xkb_mod_mask_t modifier_mask(const char *name) {
-    static const struct {
-        const char *alias, *mod;
-    } mods[] = {{"ctrl", XKB_MOD_NAME_CTRL},  {"control", XKB_MOD_NAME_CTRL}, {"shift", XKB_MOD_NAME_SHIFT},
-                {"alt", XKB_MOD_NAME_ALT},    {"super", XKB_MOD_NAME_LOGO},   {"logo", XKB_MOD_NAME_LOGO},
-                {"altgr", "Mod5"}};
-    for (size_t i = 0; i < sizeof(mods) / sizeof(mods[0]); i++) {
-        if (strcasecmp(name, mods[i].alias))
-            continue;
-        xkb_mod_index_t idx = xkb_keymap_mod_get_index(keymap, mods[i].mod);
-        return idx == XKB_MOD_INVALID ? 0 : 1u << idx;
+// Bare release lets go of every held modifier.
+static int cmd_hold(char *names, int down, char *err, size_t errlen) {
+    if (!down && !*names) {
+        modifier_keys(held, WL_KEYBOARD_KEY_STATE_RELEASED);
+        held = 0;
     }
+    for (char *save = NULL, *name = strtok_r(names, " ", &save); name; name = strtok_r(NULL, " ", &save)) {
+        xkb_mod_mask_t m = modifier_mask(name);
+        if (!m) {
+            snprintf(err, errlen, "unknown modifier '%s'", name);
+            return -1;
+        }
+        if (down == !!(held & m))
+            continue;
+        modifier_keys(m, down ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED);
+        held = down ? held | m : held & ~m;
+    }
+    set_mods(held, 0);
+    wl_display_flush(display);
     return 0;
 }
 
@@ -265,6 +311,8 @@ static int handle(char *req, char *err, size_t errlen) {
         return cmd_type(arg, err, errlen);
     if (!strcmp(req, "key"))
         return cmd_key(arg, err, errlen);
+    if (!strcmp(req, "press") || !strcmp(req, "release"))
+        return cmd_hold(arg, req[0] == 'p', err, errlen);
 
     double x, y;
     uint32_t code;
@@ -298,8 +346,8 @@ static int handle(char *req, char *err, size_t errlen) {
         scroll(req[0] == 'h' ? WL_POINTER_AXIS_HORIZONTAL_SCROLL : WL_POINTER_AXIS_VERTICAL_SCROLL, steps);
         return 0;
     }
-    snprintf(err, errlen, "usage: type TEXT | key COMBO... | move X Y | rel DX DY | "
-                          "click|down|up [BUTTON] | scroll|hscroll STEPS");
+    snprintf(err, errlen, "usage: type TEXT | key COMBO... | press|release [MODIFIER...] | move X Y | "
+                          "rel DX DY | click|down|up [BUTTON] | scroll|hscroll STEPS");
     return -1;
 }
 

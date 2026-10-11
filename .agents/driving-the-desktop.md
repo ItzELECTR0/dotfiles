@@ -44,6 +44,8 @@ $S input key ctrl+shift+t Return
 $S input move 400 500     # absolute, in session pixels
 $S input click [left|right|middle|back|forward]   # also down, up
 $S input scroll 3         # positive is down; hscroll for sideways
+$S input press shift      # hold modifiers across clicks: shift-click, ctrl-click
+$S input release          # let go of every held modifier
 swaymsg -t get_tree       # windows, focus and geometry
 $S stop                   # stops the session and everything launched with run
 ```
@@ -54,6 +56,8 @@ pointer, so every app sees both devices from the moment it starts; apps like kit
 that appear later, which is why one-shot `wtype` and `wlrctl` are unreliable here. The keyboard uses
 the live desktop's `kb_layout` and `kb_variant`, read from `hyprctl`, and never changes keymap.
 `type` refuses the whole string if any character is on no layout, rather than typing part of it.
+Modifiers in `key` and those held with `press` are sent as real key presses as well as modifier
+state, because some clients (Wine) only read the keys.
 
 X11 works. `start` runs `xwayland-satellite` on the first free display from `:42`, and `run` points
 `DISPLAY` at it. Typing, clicks and scrolling are verified in an X11 kitty. `xdotool` input does not

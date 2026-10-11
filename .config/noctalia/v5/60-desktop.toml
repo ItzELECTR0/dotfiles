@@ -169,7 +169,6 @@ smart_auto_hide = false
 reserve_space = true
 layer = "top"
 active_monitor_only = false
-monitors = []
 # v4 deadOpacity
 inactive_opacity = 0.6
 active_opacity = 1.0

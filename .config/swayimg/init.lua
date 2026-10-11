@@ -1,32 +1,35 @@
--- swayimg >= 5.0 config with parity to legacy ~/.config/swayimg/config
+-- Swayimg 5.6+ configuration with parity to legacy ~/.config/swayimg/config
 
 -- [general]
-swayimg.set_mode("viewer")
-swayimg.enable_decoration(false)
-swayimg.enable_antialiasing(false)
+swayimg.mode = "viewer"
+swayimg.decoration = false
+swayimg.antialiasing = false
 
 -- [viewer]
 swayimg.viewer.set_window_background(0xff000000)
-swayimg.viewer.set_default_scale("fit")
-swayimg.viewer.limit_preload(10)
+swayimg.viewer.default_scale = "fit"
+swayimg.viewer.preload = 10
 
 -- [list]
-swayimg.imagelist.enable_adjacent(true)
-swayimg.imagelist.enable_recursive(false)
-swayimg.imagelist.set_order("alpha")
-swayimg.viewer.enable_loop(true)
-swayimg.slideshow.enable_loop(true)
+swayimg.imagelist.adjacent = true
+swayimg.imagelist.recursive = false
+swayimg.imagelist.order = "numeric"
+swayimg.viewer.loop = true
+swayimg.slideshow.loop = true
 
 -- [info]
-swayimg.text.set_foreground(0x00000000)
-swayimg.text.set_background(0x00000000)
-swayimg.text.set_shadow(0x00000000)
-swayimg.viewer.set_text("topleft", {})
-swayimg.viewer.set_text("topright", {})
-swayimg.viewer.set_text("bottomleft", {})
-swayimg.viewer.set_text("bottomright", {})
+swayimg.text.color = 0x00000000
+swayimg.text.background = 0x00000000
+swayimg.text.shadow = 0x00000000
+swayimg.text.visible = false
+swayimg.viewer.text = {
+  topleft = {},
+  topright = {},
+  bottomleft = {},
+  bottomright = {}
+}
 local function force_fit_scale()
-  local mode = swayimg.get_mode()
+  local mode = swayimg.mode
   if mode == "viewer" then
     pcall(function()
       swayimg.viewer.set_fix_scale("fit")
@@ -39,7 +42,6 @@ local function force_fit_scale()
 end
 swayimg.on_initialized(function()
   force_fit_scale()
-  swayimg.text.hide()
 end)
 swayimg.viewer.on_image_change(force_fit_scale)
 swayimg.slideshow.on_image_change(force_fit_scale)
@@ -48,15 +50,15 @@ swayimg.slideshow.on_image_change(force_fit_scale)
 swayimg.viewer.bind_reset()
 
 swayimg.viewer.on_key("Left", function()
-  swayimg.viewer.switch_image("prev")
+  swayimg.viewer.open("prev")
 end)
 
 swayimg.viewer.on_key("Right", function()
-  swayimg.viewer.switch_image("next")
+  swayimg.viewer.open("next")
 end)
 
 local function zoom(delta)
-  local next_scale = swayimg.viewer.get_scale() + delta
+  local next_scale = swayimg.viewer.scale + delta
   if next_scale < 0.01 then
     next_scale = 0.01
   end
@@ -64,19 +66,10 @@ local function zoom(delta)
   swayimg.viewer.set_abs_scale(next_scale, mouse.x, mouse.y)
 end
 
-local function bind_scroll(scroll_name, fn)
-  local ok = pcall(swayimg.viewer.on_mouse, scroll_name, fn)
-  if not ok then
-    swayimg.viewer.on_key(scroll_name, fn)
+swayimg.viewer.on_scroll(function(_, _, vertical)
+  if vertical ~= 0 then
+    zoom(vertical > 0 and -0.10 or 0.10)
   end
-end
-
-bind_scroll("ScrollUp", function()
-  zoom(0.10) -- legacy zoom +10
-end)
-
-bind_scroll("ScrollDown", function()
-  zoom(-0.10) -- legacy zoom -10
 end)
 
 swayimg.viewer.on_key("r", function()
@@ -84,11 +77,7 @@ swayimg.viewer.on_key("r", function()
 end)
 
 swayimg.viewer.on_key("f", function()
-  if swayimg.toggle_fullscreen then
-    swayimg.toggle_fullscreen()
-  else
-    swayimg.set_fullscreen()
-  end
+  swayimg.fullscreen = not swayimg.fullscreen
 end)
 
 swayimg.viewer.on_key("q", function()
