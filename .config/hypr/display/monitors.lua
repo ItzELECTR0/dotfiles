@@ -7,10 +7,9 @@ hl.monitor({
     bitdepth = 10,
     cm = "hdr",
     sdrbrightness = 1.30,
-    sdrsaturation = 1.30,
+    sdrsaturation = 1.10,
     sdr_min_luminance = 0.1,
-    sdr_max_luminance = 100,
-    vrr = 1
+    sdr_max_luminance = 100
 })
 
 hl.monitor({

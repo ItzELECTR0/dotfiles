@@ -9,7 +9,7 @@
     PowerShellVersion = '7.0'
     PowerShellHostVersion = '5.1'
     RequiredModules = @('ELECTRO.Core')
-    FunctionsToExport = @('Sync-Mods', 'Update-Feishin', 'Start-TWAOS', 'Start-RustyPaint', 'Start-ELTS')
+    FunctionsToExport = @('Sync-Mods', 'Update-Feishin', 'Start-TWAOS', 'Start-RustyPaint', 'Start-Prismora', 'Start-ELTS')
     CmdletsToExport = @()
     VariablesToExport = @()
     AliasesToExport = @()

@@ -18,7 +18,7 @@ hl.config({
     },
 
     quirks = {
-        prefer_hdr = 2
+        prefer_hdr = 1
     },
 
     xwayland = {

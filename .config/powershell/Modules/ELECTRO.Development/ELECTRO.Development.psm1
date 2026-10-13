@@ -15,13 +15,13 @@ function Start-TWAOS {
 
 function Start-RustyPaint {
     param (
-        [switch]$open, [switch]$o,
-        [switch]$run, [switch]$r,
+        [switch]$Open, [switch]$o,
+        [switch]$Run, [switch]$r,
         [switch]$or, [switch]$ro
     )
 
-    $doOpen = $open -or $o -or $or -or $ro
-    $doRun  = $run -or $r -or $or -or $ro
+    $doOpen = $Open -or $o -or $or -or $ro
+    $doRun  = $Run -or $r -or $or -or $ro
 
     Set-Location "$HOME/Development/Projects/Rust/RustyPaint"
     Start-CustomClear
@@ -30,6 +30,21 @@ function Start-RustyPaint {
 
     if ($doOpen)   { code . }
     if ($doRun)    { cargo run -p rustypaint }
+}
+
+function Start-Prismora {
+    param (
+        [switch]$Open, [switch]$o
+    )
+
+    $doOpen = $Open -or $o
+
+    Set-Location "$HOME/Development/Projects/Rust/Prismora"
+    Start-CustomClear
+    Write-LogOutput "Welcome to the prismatic Filmora!"
+    Write-Host "Here's what's changed:`n"; git status; Write-Host ""
+
+    if ($doOpen)   { code . }
 }
 
 function Start-ELTS {

@@ -92,13 +92,16 @@ Write-Host "PowerShell $($PSVersionTable.PSVersion)"
 # DEFINE PROMPT
 # -------------------------------------------
 
-## This one is a backup when OhMyPosh isn't here
-#function prompt {
-#    $path = $(Get-Location)
-#    "$username@$systemname $path> "
-#}
-
-oh-my-posh init pwsh --config ~/.config/oh-my-posh/themes/darkblood.json | Invoke-Expression
+if (Get-Command oh-my-posh -ErrorAction SilentlyContinue) {
+    oh-my-posh init pwsh --config ~/.config/oh-my-posh/themes/darkblood.json | Invoke-Expression
+}
+else {
+    # Fallback when Oh My Posh isn't here
+    function prompt {
+        $path = Get-Location
+        "$username@$systemname $path> "
+    }
+}
 
 # -------------------------------------------
 # INVOKE ZOXIDE
@@ -158,6 +161,7 @@ Set-Alias devices Show-Devices
 Set-Alias elts Start-ELTS
 Set-Alias twaos Start-TWAOS
 Set-Alias rspt Start-RustyPaint
+Set-Alias prsm Start-Prismora
 Set-Alias macOS Start-macOS
 Set-Alias macmount Mount-macOS
 Set-Alias winmount Mount-Windows
