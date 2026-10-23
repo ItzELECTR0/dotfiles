@@ -13,3 +13,8 @@ case ":$PATH:" in
   *) export PATH="$PATH":'/home/ELECTRO/.photon/bin' ;;
 esac
 # <<< Photon CLI <<<
+
+# Added by LM Studio CLI (lms)
+export PATH="$PATH:/home/ELECTRO/.lmstudio/bin"
+# End of LM Studio CLI section
+

@@ -2,7 +2,7 @@
   "permissions": {
     "defaultMode": "auto"
   },
-  "model": "sonnet",
+  "model": "opus",
   "hooks": {
     "StopFailure": [
       {
@@ -12,6 +12,17 @@
             "type": "command",
             "command": "test -f \"/usr/lib/node_modules/unsnooze/bin/unsnooze.js\" && node \"/usr/lib/node_modules/unsnooze/bin/unsnooze.js\" _hook-stopfailure || exit 0",
             "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "wardian guard"
           }
         ]
       }
@@ -50,7 +61,7 @@
       "effortLevel": "xhigh"
     },
     "claude-sonnet-5-5": {
-      "effortLevel": "high"
+      "effortLevel": "medium"
     }
   },
   "autoCompactWindow": 500000,

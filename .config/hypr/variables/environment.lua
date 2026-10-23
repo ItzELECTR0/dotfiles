@@ -1,5 +1,16 @@
 hl.env("OWNER", "ELECTRO")
-hl.env("show_distro", "Arch Linux")
+local osRelease = io.open("/etc/os-release", "r")
+if osRelease then
+    for line in osRelease:lines() do
+        local prettyName = line:match('^PRETTY_NAME="?(.-)"?$')
+        if prettyName then
+            prettyName = prettyName:gsub("\\(.)", "%1")
+            hl.env("show_distro", prettyName)
+            break
+        end
+    end
+    osRelease:close()
+end
 hl.env("DISPLAY", ":0")
 hl.env("ELECTRON_OZONE_PLATFORM_HINT", "wayland")
 hl.env("LIBVA_DRIVER_NAME", "nvidia")
@@ -21,4 +32,5 @@ hl.env("QT_QPA_PLATFORMTHEME", "qt6ct")
 hl.env("DDCUTIL_SLEEP_MULTIPLIER", "0")
 hl.env("DOTNET_TELEMETRY_OPTOUT", "1")
 hl.env("DOTNET_CLI_TELEMETRY_OPTOUT", "1")
-hl.env("ENABLE_GAMESCOPE_WSI", "0")
+hl.env("ENABLE_GAMESCOPE_WSI", "1")
+hl.env("ENABLE_HDR_WSI", "1")

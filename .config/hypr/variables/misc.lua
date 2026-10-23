@@ -10,7 +10,7 @@ hl.config({
         force_default_wallpaper = 0,
         middle_click_paste = false,
         disable_watchdog_warning = false,
-        vrr = 0
+        vrr = 1
     },
 
     opengl = {

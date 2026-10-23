@@ -42,3 +42,8 @@ agy() {
   node "/usr/lib/node_modules/unsnooze/bin/unsnooze.js" _run agy "$@"
 }
 # <<< unsnooze <<<
+
+# Added by LM Studio CLI (lms)
+export PATH="$PATH:/home/ELECTRO/.lmstudio/bin"
+# End of LM Studio CLI section
+

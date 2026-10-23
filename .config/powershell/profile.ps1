@@ -45,6 +45,7 @@ if (Get-Module PSReadLine) {
     Set-PSReadLineOption -PredictionViewStyle ListView
     Set-PSReadLineOption -HistorySearchCursorMovesToEnd
     Set-PSReadLineKeyHandler -Key Tab -Function MenuComplete
+    Set-PSReadLineKeyHandler -Chord 'Ctrl+j' -Function AddLine
 }
 
 # -------------------------------------------
@@ -52,7 +53,11 @@ if (Get-Module PSReadLine) {
 # -------------------------------------------
 
 if ($env:TERM -and -not $env:DISPLAY -and -not $env:WAYLAND_DISPLAY) {
-    $env:show_distro = 'Arch Linux'
+    $prettyName = (Get-Content -LiteralPath '/etc/os-release' -ErrorAction SilentlyContinue | Where-Object { $_ -match '^PRETTY_NAME=' } | Select-Object -First 1) -replace '^PRETTY_NAME=', ''
+    if ($prettyName -match '^"(.*)"$') {
+        $prettyName = $Matches[1] -replace '\\(["\\$`])', '$1'
+    }
+    if ($prettyName) { $env:show_distro = $prettyName }
 }
 
 # Check for root/doas privileges

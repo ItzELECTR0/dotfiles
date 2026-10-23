@@ -19,57 +19,39 @@ Allowed by default, because none of it touches the cursor or focus:
 - Keys aimed at a named window with `send_shortcut`, described below.
 - Accessibility through AT-SPI (`gi.repository.Atspi`, installed and reachable) to read and press
   widgets in GTK and Qt apps by name.
-- The agent session, a headless desktop of your own described below. This is the default place for
+- Wardian sessions, headless desktops of your own described below. This is the default place for
   anything that needs a GUI.
 
 Anything that uses the live pointer or focus, including `ydotool` clicks and the probe window below,
 needs the user's explicit permission in the current conversation. That usually means they are stepping
 away (see `remote-handover.md`). Permission covers that one task, not the rest of the session.
 
-## The agent session
+## Wardian sessions
 
-`scripts/desktop/agent-session.sh` runs a headless `sway` as the transient user unit
-`agent-session`. It has its own seat, cursor and focus, renders with pixman so it stays off the GPU,
-and never appears on the user's monitors. Verified: typing, clicking and capturing inside it left the
-live cursor and focus untouched.
+Wardian (`~/Development/Projects/Rust/Wardian`) runs private headless sway sessions, as many in
+parallel as needed. Each has its own screen, seat, clipboard, D-Bus bus, X11 display and PipeWire,
+and is silent for the user unless explicitly unmuted. Use it through the `wardian` skill or the
+`mcp__wardian__*` tools; `wardian help` and the skill are the manual, so usage is not repeated here.
+If `wardian` is not on PATH, build it in the checkout and run `target/release/wardian`.
 
-```bash
-S=~/.dotfiles/scripts/desktop/agent-session.sh
-$S start                  # prints the exports, and is a no-op if already running
-eval "$($S env)"          # WAYLAND_DISPLAY, DISPLAY, SWAYSOCK and the private bus
-$S run kitty --class foo  # launch inside it, as a unit bound to the session
-grim "$SP/shot.png"       # see it; SP is the session scratchpad
-$S input type "text"      # newlines and tabs become Return and Tab
-$S input key ctrl+shift+t Return
-$S input move 400 500     # absolute, in session pixels
-$S input click [left|right|middle|back|forward]   # also down, up
-$S input scroll 3         # positive is down; hscroll for sideways
-$S input press shift      # hold modifiers across clicks: shift-click, ctrl-click
-$S input release          # let go of every held modifier
-swaymsg -t get_tree       # windows, focus and geometry
-$S stop                   # stops the session and everything launched with run
-```
+Facts verified on this machine:
 
-Input goes through `agent-input`, a small C helper in `scripts/desktop/agent-input/` that `start`
-builds with `make` and runs for the whole session. It holds one virtual keyboard and one virtual
-pointer, so every app sees both devices from the moment it starts; apps like kitty ignore devices
-that appear later, which is why one-shot `wtype` and `wlrctl` are unreliable here. The keyboard uses
-the live desktop's `kb_layout` and `kb_variant`, read from `hyprctl`, and never changes keymap.
-`type` refuses the whole string if any character is on no layout, rather than typing part of it.
-Modifiers in `key` and those held with `press` are sent as real key presses as well as modifier
-state, because some clients (Wine) only read the keys.
+- Driving a session leaves the live cursor and focus untouched (`hyprctl cursorpos` compared before
+  and after), and its streams never appear in the user's PipeWire graph while muted.
+- The keyboard layout defaults to Hyprland's `input:kb_layout` and `kb_variant`.
+- X11 apps run through `xwayland-satellite` on displays from `:42` up. `xdotool` input does not work
+  there, because this Xwayland routes XTEST through libei, which has no server (`EI setup failed`);
+  use wardian input.
+- `--gpu` sessions render on the RTX card; the default pixman renderer keeps sessions off the GPU,
+  which matters while the user is gaming.
 
-X11 works. `start` runs `xwayland-satellite` on the first free display from `:42`, and `run` points
-`DISPLAY` at it. Typing, clicks and scrolling are verified in an X11 kitty. `xdotool` input does not
-work there, because this Xwayland routes XTEST through libei, which has no server (`EI setup
-failed`); use `agent-input`.
+Still shared with the user: the filesystem and, unless `--home fresh`, everything under `~`. Never
+point apps in a session at the user's Wine prefixes, browser profiles or other live state.
 
-Apps launched with `run` get a private D-Bus session bus, so single-instance apps start a fresh copy
-instead of raising the user's. Still shared: the filesystem, app profiles and config under `~`, and
-audio, since `XDG_RUNTIME_DIR` carries the PipeWire socket. Give apps a throwaway profile where they
-have one, and mute anything that might play sound.
+`scripts/desktop/agent-session.sh` and `scripts/desktop/agent-input/` are the older single-session
+setup that Wardian replaces. Prefer Wardian.
 
-`ydotool` is a real kernel input device and always lands in the live session, never in this one.
+`ydotool` is a real kernel input device and always lands in the live session, never in a Wardian one.
 
 ## Sending keys
 
@@ -199,7 +181,7 @@ The capture tools are installed and already hold screencopy permission, so they 
 prompt. See `variables/permissions.lua` for which binaries are granted.
 
 Permission granted is not permission earned. Capture the live screen only when the user asks for a
-screenshot, keep it in the session scratchpad, and delete it when done. The agent session is yours to
+screenshot, keep it in the session scratchpad, and delete it when done. Wardian sessions are yours to
 capture freely.
 
 ## Kitty remote control
@@ -263,4 +245,4 @@ permission under rule zero.
 
 `wl-copy` and `wl-paste` are present, a clipboard persister keeps content alive after a client exits,
 and a clipboard history tool is installed. Reading the clipboard reads whatever the user last copied,
-which may be a password: do not read it unprompted.
+which may be a password: do not read it unprompted. A Wardian session's clipboard is its own.

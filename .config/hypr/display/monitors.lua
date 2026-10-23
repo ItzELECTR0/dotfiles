@@ -6,10 +6,13 @@ hl.monitor({
     transform = 0,
     bitdepth = 10,
     cm = "hdr",
-    sdrbrightness = 1.30,
+    supports_hdr = 1,
+    supports_wide_color = 1,
+    sdrbrightness = 1.5,
     sdrsaturation = 1.10,
     sdr_min_luminance = 0.1,
-    sdr_max_luminance = 100
+    sdr_max_luminance = 100,
+    vrr = 1
 })
 
 hl.monitor({
@@ -20,6 +23,8 @@ hl.monitor({
     transform = 1,
     bitdepth = 8,
     cm = "srgb",
+    supports_hdr = 0,
+    supports_wide_color = 0,
     vrr = 0
 })
 
@@ -27,5 +32,6 @@ hl.monitor({
     output = "",
     mode = "preferred",
     position = "auto",
-    scale = 1
+    scale = 1,
+    vrr = 0
 })
