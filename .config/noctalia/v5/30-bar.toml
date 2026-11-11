@@ -26,7 +26,7 @@ scale = 0.9
 # visible background)
 background_opacity = 0.0
 # v4 bar.showOutline = false
-border = "outline"
+border = "outline_variant"
 border_width = 0.0
 
 # v4 bar.frameRadius

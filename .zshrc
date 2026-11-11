@@ -47,3 +47,6 @@ agy() {
 export PATH="$PATH:/home/ELECTRO/.lmstudio/bin"
 # End of LM Studio CLI section
 
+
+# SLSsteam: Add wrapper to PATH
+export PATH="$HOME/.local/share/SLSsteam/path:$PATH"

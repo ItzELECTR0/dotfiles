@@ -9,7 +9,7 @@
     PowerShellVersion = '7.0'
     PowerShellHostVersion = '5.1'
     RequiredModules = @('ELECTRO.Core')
-    FunctionsToExport = @('Show-Clients', 'Show-Monitors', 'Show-Devices', 'Start-macOS', 'Mount-macOS', 'Mount-Windows', 'Clear-CustOTALogs', 'wineprefix', 'Test-PodmanComposeProject', 'Start-PodmanContainerUpdate', 'Update-EFIstub', 'Update-AUR', 'Update-AURgitPackage', 'Update-ElectricAUR', 'Update-Flatpak', 'Update-DKMS', 'Update-System', 'Upgrade-System')
+    FunctionsToExport = @('Show-Clients', 'Show-Monitors', 'Show-Devices', 'Start-macOS', 'Mount-macOS', 'Mount-Windows', 'Clear-CustOTALogs', 'wineprefix', 'Test-PodmanComposeProject', 'Invoke-PodmanProjectsCommand', 'Invoke-PodmanProjects', 'Update-EFIstub', 'Update-AUR', 'Update-AURgitPackage', 'Update-ElectricAUR', 'Update-Flatpak', 'Update-DKMS', 'Update-System', 'Upgrade-System')
     CmdletsToExport = @()
     VariablesToExport = @()
     AliasesToExport = @()

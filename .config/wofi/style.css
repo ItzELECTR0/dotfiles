@@ -41,8 +41,8 @@ window {
 }
 
 .entry:selected {
-    background-color: #6e3500;
-    color: #ffe5cc;
+    background-color: #5a3817;
+    color: #ff8d23;
 }
 
 .entry:hover {

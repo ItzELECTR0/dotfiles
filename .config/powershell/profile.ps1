@@ -179,7 +179,7 @@ Set-Alias sysinf hyprsysteminfo
 
 # MAINTENANCE
 Set-Alias updboot Update-System
-Set-Alias updpod Start-PodmanContainerUpdate
+Set-Alias pods Invoke-PodmanProjects
 Set-Alias updfeishin Update-Feishin
 Set-Alias updaur Update-AUR
 Set-Alias rebuild Update-AURgitPackage

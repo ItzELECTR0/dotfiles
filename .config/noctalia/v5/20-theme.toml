@@ -36,3 +36,7 @@ output_path = "$XDG_CONFIG_HOME/wofi/style.css"
 [theme.templates.user.pandora]
 input_path = "$XDG_CONFIG_HOME/noctalia/templates/pandora.json"
 output_path = "$XDG_DATA_HOME/PandoraLauncher/themes/noctalia.json"
+
+[theme.templates.user.heroic]
+input_path = "$XDG_CONFIG_HOME/noctalia/templates/heroic.css"
+output_path = "$XDG_CONFIG_HOME/heroic/themes/noctalia.css"

@@ -39,7 +39,18 @@ literal compliance with a possibly incomplete implementation idea.
   same goal.
 - If a better result requires a meaningfully different architecture, UX, scope, or omission of
   something explicitly requested, stop and ask first.
+- For substantial work, such as a new feature with higher complexity, interview the user before implementation.
+  Ask about unclear goals, requirements, constraints, and meaningful choices, then turn the answers
+  into a concrete plan and get the user's approval before building. Skip broad discovery when the
+  user has already given a detailed brief, but still resolve important ambiguities or decisions with the user.
+- Keep simple requests and bug fixes moving without the previous planning step unless something
+  important is unclear.
 - Judge this by intent and blast radius. Do not turn a narrow request into adjacent cleanup.
+
+## User-specific rules
+
+- The user's name is ELECTRO. Always spell it in all caps; never write it in any other casing. Use lowercase only where uppercase is not allowed, and prefer all caps where possible. As MF DOOM put it, "Remember all caps when you spell the man name."
+- Never fucking guess. Verify facts from the relevant environment, source of truth, or direct evidence before relying on them. If a fact cannot be verified, say what is unknown rather than presenting an assumption as fact.
 
 ## Inspect before acting
 

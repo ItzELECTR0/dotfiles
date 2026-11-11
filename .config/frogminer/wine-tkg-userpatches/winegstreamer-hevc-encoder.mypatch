@@ -1,0 +1,728 @@
+Subject: [PATCH] winegstreamer: Add an HEVC encoder MFT
+
+Register a GStreamer-backed encoder under the CLSID of Microsoft's HEVC
+encoder MFT, since apps like Filmora only accept the encoders they know by
+CLSID and otherwise ask for the paid HEVC Video Extensions from the Store.
+
+The H.264 and HEVC encoders also get the bits apps rely on during setup:
+ICodecAPI values (the mean bitrate is passed to the GStreamer encoder),
+MF_MT_MPEG_SEQUENCE_HEADER on the output type once the input type is set,
+and an output buffer size that fits frames larger than 1080p.
+
+Encoder output timestamps are converted to running time. nvh265enc, x264enc
+and friends shift them by 1000 hours and compensate in the segment, which
+kept Filmora from writing a single video packet.
+--- a/dlls/mfh264enc/mfh264enc.c
++++ b/dlls/mfh264enc/mfh264enc.c
+@@ -31,6 +31,8 @@
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(dmo);
+ 
++static const GUID CLSID_MSH265EncoderMFT = {0xf2f84074,0x8bca,0x40bd,{0x91,0x59,0xe8,0x80,0xf6,0x73,0xdd,0x3b}};
++
+ static HRESULT WINAPI h264_encoder_factory_CreateInstance(IClassFactory *iface, IUnknown *outer,
+         REFIID riid, void **out)
+ {
+@@ -38,6 +40,13 @@ static HRESULT WINAPI h264_encoder_factory_CreateInstance(IClassFactory *iface,
+     return CoCreateInstance(&CLSID_wg_h264_encoder, outer, CLSCTX_INPROC_SERVER, riid, out);
+ }
+ 
++static HRESULT WINAPI hevc_encoder_factory_CreateInstance(IClassFactory *iface, IUnknown *outer,
++        REFIID riid, void **out)
++{
++    static const GUID CLSID_wg_hevc_encoder = {0xe23404d6,0x2d6c,0x4cdd,{0x93,0x21,0x3e,0x76,0x98,0xdd,0xcc,0x01}};
++    return CoCreateInstance(&CLSID_wg_hevc_encoder, outer, CLSCTX_INPROC_SERVER, riid, out);
++}
++
+ static HRESULT WINAPI class_factory_QueryInterface(IClassFactory *iface, REFIID riid, void **out)
+ {
+     *out = IsEqualGUID(riid, &IID_IClassFactory) || IsEqualGUID(riid, &IID_IUnknown) ? iface : NULL;
+@@ -67,6 +76,17 @@ static const IClassFactoryVtbl h264_encoder_factory_vtbl =
+ 
+ static IClassFactory h264_encoder_factory = {&h264_encoder_factory_vtbl};
+ 
++static const IClassFactoryVtbl hevc_encoder_factory_vtbl =
++{
++    class_factory_QueryInterface,
++    class_factory_AddRef,
++    class_factory_Release,
++    hevc_encoder_factory_CreateInstance,
++    class_factory_LockServer,
++};
++
++static IClassFactory hevc_encoder_factory = {&hevc_encoder_factory_vtbl};
++
+ /***********************************************************************
+  *              DllGetClassObject (mfh264enc.@)
+  */
+@@ -74,6 +94,8 @@ HRESULT WINAPI DllGetClassObject(REFCLSID clsid, REFIID riid, void **out)
+ {
+     if (IsEqualGUID(clsid, &CLSID_MSH264EncoderMFT))
+         return IClassFactory_QueryInterface(&h264_encoder_factory, riid, out);
++    if (IsEqualGUID(clsid, &CLSID_MSH265EncoderMFT))
++        return IClassFactory_QueryInterface(&hevc_encoder_factory, riid, out);
+ 
+     *out = NULL;
+     FIXME("Unknown clsid %s.\n", debugstr_guid(clsid));
+@@ -96,6 +118,18 @@ HRESULT WINAPI DllRegisterServer(void)
+     {
+         {MFMediaType_Video, MFVideoFormat_H264},
+     };
++    MFT_REGISTER_TYPE_INFO hevc_encoder_mft_inputs[] =
++    {
++        {MFMediaType_Video, MFVideoFormat_NV12},
++        {MFMediaType_Video, MFVideoFormat_IYUV},
++        {MFMediaType_Video, MFVideoFormat_I420},
++        {MFMediaType_Video, MFVideoFormat_YV12},
++        {MFMediaType_Video, MFVideoFormat_YUY2},
++    };
++    MFT_REGISTER_TYPE_INFO hevc_encoder_mft_outputs[] =
++    {
++        {MFMediaType_Video, MFVideoFormat_HEVC},
++    };
+     HRESULT hr;
+ 
+     TRACE("\n");
+@@ -107,6 +141,11 @@ HRESULT WINAPI DllRegisterServer(void)
+             ARRAY_SIZE(h264_encoder_mft_inputs), h264_encoder_mft_inputs,
+             ARRAY_SIZE(h264_encoder_mft_outputs), h264_encoder_mft_outputs, NULL)))
+         return hr;
++    if (FAILED(hr = MFTRegister(CLSID_MSH265EncoderMFT, MFT_CATEGORY_VIDEO_ENCODER,
++            (WCHAR *)L"H265 Encoder MFT", MFT_ENUM_FLAG_SYNCMFT,
++            ARRAY_SIZE(hevc_encoder_mft_inputs), hevc_encoder_mft_inputs,
++            ARRAY_SIZE(hevc_encoder_mft_outputs), hevc_encoder_mft_outputs, NULL)))
++        return hr;
+ 
+     return S_OK;
+ }
+@@ -124,6 +163,8 @@ HRESULT WINAPI DllUnregisterServer(void)
+         return hr;
+     if (FAILED(hr = MFTUnregister(CLSID_MSH264EncoderMFT)))
+         return hr;
++    if (FAILED(hr = MFTUnregister(CLSID_MSH265EncoderMFT)))
++        return hr;
+ 
+     return S_OK;
+ }
+--- a/dlls/mfh264enc/mfh264enc.idl
++++ b/dlls/mfh264enc/mfh264enc.idl
+@@ -23,3 +23,9 @@
+     uuid(6ca50344-051a-4ded-9779-a43305165e35)
+ ]
+ coclass CMSH264EncoderMFT {}
++
++[
++    threading(both),
++    uuid(f2f84074-8bca-40bd-9159-e880f673dd3b)
++]
++coclass CMSH265EncoderMFT {}
+--- a/dlls/winegstreamer/gst_private.h
++++ b/dlls/winegstreamer/gst_private.h
+@@ -182,6 +182,7 @@ bool wg_video_format_is_rgb(enum wg_video_format format);
+ HRESULT aac_decoder_create(REFIID riid, void **ret);
+ HRESULT h264_decoder_create(REFIID riid, void **ret);
+ HRESULT h264_encoder_create(REFIID riid, void **ret);
++HRESULT hevc_encoder_create(REFIID riid, void **ret);
+ 
+ extern const GUID MFAudioFormat_RAW_AAC;
+ 
+--- a/dlls/winegstreamer/mfplat.c
++++ b/dlls/winegstreamer/mfplat.c
+@@ -124,6 +124,7 @@ static const GUID CLSID_GStreamerByteStreamHandler = {0x317df618, 0x5e5a, 0x468a
+ static const GUID CLSID_wg_aac_decoder = {0xe7889a8a,0x2083,0x4844,{0x83,0x70,0x5e,0xe3,0x49,0xb1,0x45,0x03}};
+ static const GUID CLSID_wg_h264_decoder = {0x1f1e273d,0x12c0,0x4b3a,{0x8e,0x9b,0x19,0x33,0xc2,0x49,0x8a,0xea}};
+ static const GUID CLSID_wg_h264_encoder = {0x6c34de69,0x4670,0x46cd,{0x8c,0xb4,0x1f,0x2f,0xa1,0xdf,0xfb,0x65}};
++static const GUID CLSID_wg_hevc_encoder = {0xe23404d6,0x2d6c,0x4cdd,{0x93,0x21,0x3e,0x76,0x98,0xdd,0xcc,0x01}};
+ 
+ static const struct class_object
+ {
+@@ -136,6 +137,7 @@ class_objects[] =
+     { &CLSID_wg_aac_decoder, &aac_decoder_create },
+     { &CLSID_wg_h264_decoder, &h264_decoder_create },
+     { &CLSID_wg_h264_encoder, &h264_encoder_create },
++    { &CLSID_wg_hevc_encoder, &hevc_encoder_create },
+ };
+ 
+ HRESULT mfplat_get_class_object(REFCLSID rclsid, REFIID riid, void **obj)
+--- a/dlls/winegstreamer/video_encoder.c
++++ b/dlls/winegstreamer/video_encoder.c
+@@ -28,6 +28,8 @@
+ 
+ #include "wine/debug.h"
+ 
++#include "codecapi.h"
++
+ #include "initguid.h"
+ 
+ #include "icodecapi.h"
+@@ -35,6 +37,27 @@
+ WINE_DEFAULT_DEBUG_CHANNEL(mfplat);
+ WINE_DECLARE_DEBUG_CHANNEL(winediag);
+ 
++DEFINE_GUID(CODECAPI_AVLowLatencyMode, 0x9c27891a, 0xed7a, 0x40e1, 0x88, 0xe8, 0xb2, 0x27, 0x27, 0xa0, 0x24, 0xee);
++
++static const GUID *const codec_api_properties[] =
++{
++    &CODECAPI_AVEncCommonRateControlMode,
++    &CODECAPI_AVEncCommonMeanBitRate,
++    &CODECAPI_AVEncCommonMaxBitRate,
++    &CODECAPI_AVEncCommonBufferSize,
++    &CODECAPI_AVEncCommonQuality,
++    &CODECAPI_AVEncCommonQualityVsSpeed,
++    &CODECAPI_AVEncCommonLowLatency,
++    &CODECAPI_AVLowLatencyMode,
++    &CODECAPI_AVEncMPVGOPSize,
++    &CODECAPI_AVEncMPVDefaultBPictureCount,
++    &CODECAPI_AVEncVideoEncodeQP,
++    &CODECAPI_AVEncVideoEncodeFrameTypeQP,
++    &CODECAPI_AVEncVideoMinQP,
++    &CODECAPI_AVEncVideoMaxQP,
++    &CODECAPI_AVEncH264CABACEnable,
++};
++
+ struct video_encoder
+ {
+     IMFTransform IMFTransform_iface;
+@@ -52,6 +75,7 @@ struct video_encoder
+     MFT_OUTPUT_STREAM_INFO output_info;
+ 
+     IMFAttributes *attributes;
++    VARIANT codec_api_values[ARRAY_SIZE(codec_api_properties)];
+ 
+     wg_transform_t wg_transform;
+     struct wg_transform_attrs wg_transform_attrs;
+@@ -108,16 +132,177 @@ done:
+     return hr;
+ }
+ 
++static VARIANT *video_encoder_codec_api_value(struct video_encoder *encoder, const GUID *api)
++{
++    unsigned int i;
++
++    for (i = 0; i < ARRAY_SIZE(codec_api_properties); ++i)
++        if (IsEqualGUID(codec_api_properties[i], api))
++            return &encoder->codec_api_values[i];
++    return NULL;
++}
++
+ static HRESULT video_encoder_try_create_wg_transform(struct video_encoder *encoder)
+ {
++    VARIANT *bitrate = video_encoder_codec_api_value(encoder, &CODECAPI_AVEncCommonMeanBitRate);
++    IMFMediaType *output_type;
++    HRESULT hr;
++
+     if (encoder->wg_transform)
+     {
+         wg_transform_destroy(encoder->wg_transform);
+         encoder->wg_transform = 0;
+     }
+ 
+-    return wg_transform_create_mf(encoder->input_type, encoder->output_type,
+-            &encoder->wg_transform_attrs, &encoder->wg_transform);
++    if (FAILED(hr = MFCreateMediaType(&output_type)))
++        return hr;
++    if (SUCCEEDED(hr = IMFMediaType_CopyAllItems(encoder->output_type, (IMFAttributes *)output_type))
++            && V_VT(bitrate) == VT_UI4 && V_UI4(bitrate))
++        hr = IMFMediaType_SetUINT32(output_type, &MF_MT_AVG_BITRATE, V_UI4(bitrate));
++    if (SUCCEEDED(hr))
++        hr = wg_transform_create_mf(encoder->input_type, output_type,
++                &encoder->wg_transform_attrs, &encoder->wg_transform);
++    IMFMediaType_Release(output_type);
++    return hr;
++}
++
++static BOOL is_parameter_set(const GUID *subtype, BYTE nal_header)
++{
++    if (IsEqualGUID(subtype, &MFVideoFormat_H264))
++        return (nal_header & 0x1f) == 7 || (nal_header & 0x1f) == 8;
++    return (nal_header >> 1 & 0x3f) >= 32 && (nal_header >> 1 & 0x3f) <= 34;
++}
++
++static DWORD copy_parameter_sets(const GUID *subtype, const BYTE *data, DWORD size, BYTE *out)
++{
++    DWORD i = 0, start, end, len = 0;
++
++    while (i + 3 <= size)
++    {
++        if (data[i] || data[i + 1] || data[i + 2] != 1)
++        {
++            ++i;
++            continue;
++        }
++        start = i += 3;
++        while (i + 3 <= size && (data[i] || data[i + 1] || data[i + 2] != 1))
++            ++i;
++        end = i + 3 <= size ? i : size;
++        while (end > start && !data[end - 1])
++            --end;
++        if (end > start && is_parameter_set(subtype, data[start]))
++        {
++            memcpy(out + len, "\0\0\0\1", 4);
++            memcpy(out + len + 4, data + start, end - start);
++            len += 4 + end - start;
++        }
++    }
++
++    return len;
++}
++
++static HRESULT create_black_sample(IMFMediaType *type, IMFSample **out)
++{
++    IMFMediaBuffer *buffer;
++    UINT64 frame_size;
++    UINT32 size, i;
++    IMFSample *sample;
++    GUID subtype;
++    BYTE *data;
++    HRESULT hr;
++
++    if (FAILED(hr = IMFMediaType_GetGUID(type, &MF_MT_SUBTYPE, &subtype))
++            || FAILED(hr = IMFMediaType_GetUINT64(type, &MF_MT_FRAME_SIZE, &frame_size))
++            || FAILED(hr = MFCalculateImageSize(&subtype, frame_size >> 32, (UINT32)frame_size, &size))
++            || FAILED(hr = MFCreateMemoryBuffer(size, &buffer)))
++        return hr;
++
++    if (SUCCEEDED(hr = IMFMediaBuffer_Lock(buffer, &data, NULL, NULL)))
++    {
++        if (IsEqualGUID(&subtype, &MFVideoFormat_YUY2))
++        {
++            for (i = 0; i + 1 < size; i += 2)
++            {
++                data[i] = 16;
++                data[i + 1] = 128;
++            }
++        }
++        else
++        {
++            i = min(size, (frame_size >> 32) * (UINT32)frame_size);
++            memset(data, 16, i);
++            memset(data + i, 128, size - i);
++        }
++        IMFMediaBuffer_Unlock(buffer);
++        hr = IMFMediaBuffer_SetCurrentLength(buffer, size);
++    }
++
++    if (SUCCEEDED(hr) && SUCCEEDED(hr = MFCreateSample(&sample)))
++    {
++        if (SUCCEEDED(hr = IMFSample_AddBuffer(sample, buffer))
++                && SUCCEEDED(hr = IMFSample_SetSampleTime(sample, 0)))
++            IMFSample_AddRef((*out = sample));
++        IMFSample_Release(sample);
++    }
++    IMFMediaBuffer_Release(buffer);
++    return hr;
++}
++
++/* Native encoders expose the parameter sets on the output type once the input type is set,
++ * so encode one black frame to get them and start over with a fresh transform. */
++static HRESULT video_encoder_init_sequence_header(struct video_encoder *encoder)
++{
++    IMFMediaBuffer *buffer = NULL;
++    IMFSample *sample = NULL;
++    DWORD flags, size, header_size = 0;
++    BYTE *data, *header = NULL;
++    unsigned int i;
++    GUID subtype;
++    HRESULT hr;
++
++    if (FAILED(hr = IMFMediaType_GetGUID(encoder->output_type, &MF_MT_SUBTYPE, &subtype)))
++        return hr;
++    if (!IsEqualGUID(&subtype, &MFVideoFormat_H264) && !IsEqualGUID(&subtype, &MFVideoFormat_HEVC))
++        return S_OK;
++
++    if (FAILED(hr = create_black_sample(encoder->input_type, &sample)))
++        goto done;
++    hr = wg_transform_push_mf(encoder->wg_transform, sample, encoder->wg_sample_queue);
++    IMFSample_Release(sample);
++    sample = NULL;
++    if (FAILED(hr) || FAILED(hr = wg_transform_drain(encoder->wg_transform)))
++        goto done;
++
++    if (FAILED(hr = MFCreateMemoryBuffer(encoder->output_info.cbSize, &buffer))
++            || FAILED(hr = MFCreateSample(&sample))
++            || FAILED(hr = IMFSample_AddBuffer(sample, buffer)))
++        goto done;
++
++    for (i = 0; !header_size && i < 8; ++i)
++    {
++        flags = 0;
++        if (FAILED(hr = wg_transform_read_mf(encoder->wg_transform, sample, 0, &flags, NULL))
++                || FAILED(hr = IMFMediaBuffer_Lock(buffer, &data, NULL, &size)))
++            break;
++        free(header);
++        if ((header = malloc(size * 2)))
++            header_size = copy_parameter_sets(&subtype, data, size, header);
++        IMFMediaBuffer_Unlock(buffer);
++    }
++
++done:
++    if (header_size)
++        IMFMediaType_SetBlob(encoder->output_type, &MF_MT_MPEG_SEQUENCE_HEADER, header, header_size);
++    else
++        WARN("Failed to get the sequence header, hr %#lx.\n", hr);
++    free(header);
++    if (sample)
++        IMFSample_Release(sample);
++    if (buffer)
++        IMFMediaBuffer_Release(buffer);
++
++    wg_sample_queue_flush(encoder->wg_sample_queue, true);
++    return video_encoder_try_create_wg_transform(encoder);
+ }
+ 
+ static HRESULT WINAPI transform_QueryInterface(IMFTransform *iface, REFIID iid, void **out)
+@@ -160,10 +345,14 @@ static ULONG WINAPI transform_Release(IMFTransform *iface)
+ 
+     if (!refcount)
+     {
++        unsigned int i;
++
+         if (encoder->input_type)
+             IMFMediaType_Release(encoder->input_type);
+         if (encoder->output_type)
+             IMFMediaType_Release(encoder->output_type);
++        for (i = 0; i < ARRAY_SIZE(encoder->codec_api_values); ++i)
++            VariantClear(&encoder->codec_api_values[i]);
+         IMFAttributes_Release(encoder->attributes);
+         if (encoder->wg_transform)
+             wg_transform_destroy(encoder->wg_transform);
+@@ -347,7 +536,8 @@ static HRESULT WINAPI transform_SetInputType(IMFTransform *iface, DWORD id, IMFM
+         IMFMediaType_Release(encoder->input_type);
+     IMFMediaType_AddRef((encoder->input_type = type));
+ 
+-    if (FAILED(hr = video_encoder_try_create_wg_transform(encoder)))
++    if (FAILED(hr = video_encoder_try_create_wg_transform(encoder))
++            || FAILED(hr = video_encoder_init_sequence_header(encoder)))
+     {
+         IMFMediaType_Release(encoder->input_type);
+         encoder->input_type = NULL;
+@@ -359,9 +549,11 @@ static HRESULT WINAPI transform_SetInputType(IMFTransform *iface, DWORD id, IMFM
+ static HRESULT WINAPI transform_SetOutputType(IMFTransform *iface, DWORD id, IMFMediaType *type, DWORD flags)
+ {
+     struct video_encoder *encoder = impl_from_IMFTransform(iface);
++    IMFMediaType *output_type;
++    UINT64 uint64_value, frame_size;
+     UINT32 uint32_value;
+-    UINT64 uint64_value;
+     GUID major, subtype;
++    HRESULT hr;
+     ULONG i;
+ 
+     TRACE("iface %p, id %#lx, type %p, flags %#lx.\n", iface, id, type, flags);
+@@ -400,7 +592,7 @@ static HRESULT WINAPI transform_SetOutputType(IMFTransform *iface, DWORD id, IMF
+     if (i == encoder->output_type_count)
+         return MF_E_INVALIDMEDIATYPE;
+ 
+-    if (FAILED(IMFMediaType_GetUINT64(type, &MF_MT_FRAME_SIZE, &uint64_value)))
++    if (FAILED(IMFMediaType_GetUINT64(type, &MF_MT_FRAME_SIZE, &frame_size)))
+         return MF_E_INVALIDMEDIATYPE;
+ 
+     if (flags & MFT_SET_TYPE_TEST_ONLY)
+@@ -411,6 +603,16 @@ static HRESULT WINAPI transform_SetOutputType(IMFTransform *iface, DWORD id, IMF
+             || FAILED(IMFMediaType_GetUINT32(type, &MF_MT_INTERLACE_MODE, &uint32_value)))
+         return MF_E_INVALIDMEDIATYPE;
+ 
++    /* Keep a copy, the sequence header is added to it once the input type is set. */
++    if (FAILED(hr = MFCreateMediaType(&output_type)))
++        return hr;
++    if (FAILED(hr = IMFMediaType_CopyAllItems(type, (IMFAttributes *)output_type)))
++    {
++        IMFMediaType_Release(output_type);
++        return hr;
++    }
++    IMFMediaType_DeleteItem(output_type, &MF_MT_MPEG_SEQUENCE_HEADER);
++
+     if (encoder->input_type)
+     {
+         IMFMediaType_Release(encoder->input_type);
+@@ -419,14 +621,10 @@ static HRESULT WINAPI transform_SetOutputType(IMFTransform *iface, DWORD id, IMF
+ 
+     if (encoder->output_type)
+         IMFMediaType_Release(encoder->output_type);
+-    IMFMediaType_AddRef((encoder->output_type = type));
+-
+-    /* FIXME: Add MF_MT_MPEG_SEQUENCE_HEADER attribute. */
++    encoder->output_type = output_type;
+ 
+-    /* FIXME: Hardcode a size that native uses for 1920 * 1080.
+-     * And hope it's large enough to make things work for now.
+-     * The right way is to calculate it based on frame width and height. */
+-    encoder->output_info.cbSize = 0x3bc400;
++    /* Native uses 0x3bc400 for 1920 * 1080, make sure larger frames fit as well. */
++    encoder->output_info.cbSize = max(0x3bc400, (frame_size >> 32) * (UINT32)frame_size * 3 / 2);
+ 
+     if (encoder->wg_transform)
+     {
+@@ -597,14 +795,20 @@ static ULONG WINAPI codec_api_Release(ICodecAPI *iface)
+ 
+ static HRESULT WINAPI codec_api_IsSupported(ICodecAPI *iface, const GUID *api)
+ {
+-    FIXME("iface %p, api %s.\n", iface, debugstr_guid(api));
+-    return E_NOTIMPL;
++    struct video_encoder *encoder = impl_from_ICodecAPI(iface);
++
++    TRACE("iface %p, api %s.\n", iface, debugstr_guid(api));
++
++    return video_encoder_codec_api_value(encoder, api) ? S_OK : E_NOTIMPL;
+ }
+ 
+ static HRESULT WINAPI codec_api_IsModifiable(ICodecAPI *iface, const GUID *api)
+ {
+-    FIXME("iface %p, api %s.\n", iface, debugstr_guid(api));
+-    return E_NOTIMPL;
++    struct video_encoder *encoder = impl_from_ICodecAPI(iface);
++
++    TRACE("iface %p, api %s.\n", iface, debugstr_guid(api));
++
++    return video_encoder_codec_api_value(encoder, api) ? S_OK : E_NOTIMPL;
+ }
+ 
+ static HRESULT WINAPI codec_api_GetParameterRange(ICodecAPI *iface,
+@@ -629,14 +833,39 @@ static HRESULT WINAPI codec_api_GetDefaultValue(ICodecAPI *iface, const GUID *ap
+ 
+ static HRESULT WINAPI codec_api_GetValue(ICodecAPI *iface, const GUID *api, VARIANT *value)
+ {
+-    FIXME("iface %p, api %s, value %p.\n", iface, debugstr_guid(api), value);
+-    return E_NOTIMPL;
++    struct video_encoder *encoder = impl_from_ICodecAPI(iface);
++    VARIANT *stored = video_encoder_codec_api_value(encoder, api);
++
++    TRACE("iface %p, api %s, value %p.\n", iface, debugstr_guid(api), value);
++
++    if (!stored || V_VT(stored) == VT_EMPTY)
++    {
++        FIXME("Unsupported or unset api %s.\n", debugstr_guid(api));
++        return E_NOTIMPL;
++    }
++    return VariantCopy(value, stored);
+ }
+ 
+ static HRESULT WINAPI codec_api_SetValue(ICodecAPI *iface, const GUID *api, VARIANT *value)
+ {
+-    FIXME("iface %p, api %s, value %p.\n", iface, debugstr_guid(api), value);
+-    return E_NOTIMPL;
++    struct video_encoder *encoder = impl_from_ICodecAPI(iface);
++    VARIANT *stored = video_encoder_codec_api_value(encoder, api);
++    HRESULT hr;
++
++    TRACE("iface %p, api %s, value %s.\n", iface, debugstr_guid(api), debugstr_variant(value));
++
++    if (!stored)
++    {
++        FIXME("Unsupported api %s.\n", debugstr_guid(api));
++        return E_NOTIMPL;
++    }
++    if (FAILED(hr = VariantCopy(stored, value)))
++        return hr;
++
++    if (IsEqualGUID(api, &CODECAPI_AVEncCommonMeanBitRate) && V_VT(stored) != VT_UI4
++            && FAILED(hr = VariantChangeType(stored, stored, 0, VT_UI4)))
++        VariantClear(stored);
++    return hr;
+ }
+ 
+ static HRESULT WINAPI codec_api_RegisterForEvent(ICodecAPI *iface, const GUID *api, LONG_PTR userData)
+@@ -797,3 +1026,53 @@ HRESULT h264_encoder_create(REFIID riid, void **out)
+     IMFTransform_Release(&encoder->IMFTransform_iface);
+     return hr;
+ }
++
++static const GUID *const hevc_encoder_input_types[] =
++{
++    &MFVideoFormat_NV12,
++    &MFVideoFormat_IYUV,
++    &MFVideoFormat_I420,
++    &MFVideoFormat_YV12,
++    &MFVideoFormat_YUY2,
++};
++
++static const GUID *const hevc_encoder_output_types[] =
++{
++    &MFVideoFormat_HEVC,
++};
++
++HRESULT hevc_encoder_create(REFIID riid, void **out)
++{
++    const MFVIDEOFORMAT input_format =
++    {
++        .dwSize = sizeof(MFVIDEOFORMAT),
++        .videoInfo = {.dwWidth = 1920, .dwHeight = 1080},
++        .guidFormat = MFVideoFormat_NV12,
++    };
++    const MFVIDEOFORMAT output_format =
++    {
++        .dwSize = sizeof(MFVIDEOFORMAT),
++        .videoInfo = {.dwWidth = 1920, .dwHeight = 1080},
++        .guidFormat = MFVideoFormat_HEVC,
++    };
++    struct video_encoder *encoder;
++    HRESULT hr;
++
++    TRACE("riid %s, out %p.\n", debugstr_guid(riid), out);
++
++    if (FAILED(hr = check_video_transform_support(&input_format, &output_format)))
++    {
++        ERR_(winediag)("GStreamer doesn't support HEVC encoding, please install appropriate plugins\n");
++        return hr;
++    }
++
++    if (FAILED(hr = video_encoder_create(hevc_encoder_input_types, ARRAY_SIZE(hevc_encoder_input_types),
++            hevc_encoder_output_types, ARRAY_SIZE(hevc_encoder_output_types), &encoder)))
++        return hr;
++
++    TRACE("Created hevc encoder transform %p.\n", &encoder->IMFTransform_iface);
++
++    hr = IMFTransform_QueryInterface(&encoder->IMFTransform_iface, riid, out);
++    IMFTransform_Release(&encoder->IMFTransform_iface);
++    return hr;
++}
+--- a/dlls/winegstreamer/wg_media_type.c
++++ b/dlls/winegstreamer/wg_media_type.c
+@@ -304,6 +304,13 @@ static void init_caps_from_video_h264(GstCaps *caps, const MFVIDEOFORMAT *format
+     }
+ }
+ 
++static void init_caps_from_video_hevc(GstCaps *caps, const MFVIDEOFORMAT *format, UINT format_size)
++{
++    gst_structure_remove_field(gst_caps_get_structure(caps, 0), "format");
++    gst_structure_set_name(gst_caps_get_structure(caps, 0), "video/x-h265");
++    gst_caps_set_simple(caps, "stream-format", G_TYPE_STRING, "byte-stream", "alignment", G_TYPE_STRING, "au", NULL);
++}
++
+ static void init_caps_from_video_wmv(GstCaps *caps, const MFVIDEOFORMAT *format, UINT format_size,
+         int wmv_version, const char *wmv_format)
+ {
+@@ -341,6 +348,8 @@ static void init_caps_from_video_subtype(GstCaps *caps, const GUID *subtype, con
+         return init_caps_from_video_cinepak(caps, format, format_size);
+     if (IsEqualGUID(subtype, &MFVideoFormat_H264))
+         return init_caps_from_video_h264(caps, format, format_size);
++    if (IsEqualGUID(subtype, &MFVideoFormat_HEVC))
++        return init_caps_from_video_hevc(caps, format, format_size);
+     if (IsEqualGUID(subtype, &MFVideoFormat_WMV1))
+         return init_caps_from_video_wmv(caps, format, format_size, 1, "WMV1");
+     if (IsEqualGUID(subtype, &MFVideoFormat_WMV2))
+--- a/dlls/winegstreamer/wg_transform.c
++++ b/dlls/winegstreamer/wg_transform.c
+@@ -81,6 +81,7 @@ struct wg_transform
+     GstAllocator *allocator;
+     GstPad *my_src, *my_sink;
+     GstSegment segment;
++    GstSegment output_segment;
+     GstQuery *drain_query;
+ 
+     GstAtomicQueue *input_queue;
+@@ -283,7 +284,7 @@ static GstFlowReturn transform_sink_chain_cb(GstPad *pad, GstObject *parent, Gst
+ 
+     GST_LOG("transform %p, %"GST_PTR_FORMAT, transform, buffer);
+ 
+-    if (!(sample = gst_sample_new(buffer, transform->output_caps, NULL, NULL)))
++    if (!(sample = gst_sample_new(buffer, transform->output_caps, &transform->output_segment, NULL)))
+     {
+         GST_ERROR("Failed to allocate transform %p output sample.", transform);
+         gst_buffer_unref(buffer);
+@@ -475,6 +476,9 @@ static gboolean transform_sink_event_cb(GstPad *pad, GstObject *parent, GstEvent
+     case GST_EVENT_CAPS:
+         transform_sink_event_caps(transform, event);
+         break;
++    case GST_EVENT_SEGMENT:
++        gst_event_copy_segment(event, &transform->output_segment);
++        break;
+     default:
+         GST_TRACE("transform %p, ignoring %"GST_PTR_FORMAT, transform, event);
+         break;
+@@ -670,16 +674,35 @@ static bool transform_create_converter_elements(struct wg_transform *transform,
+     return true;
+ }
+ 
++static void set_encoder_bitrate(GstElement *element, UINT32 bitrate)
++{
++    GstElementFactory *factory = gst_element_get_factory(element);
++    char value[16];
++
++    if (!bitrate || !g_object_class_find_property(G_OBJECT_GET_CLASS(element), "bitrate"))
++        return;
++
++    /* openh264enc takes bits per second, the other encoders kbit/s. */
++    if (factory && !strcmp(gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(factory)), "openh264enc"))
++        snprintf(value, sizeof(value), "%u", bitrate);
++    else
++        snprintf(value, sizeof(value), "%u", max(bitrate / 1000, 1));
++    GST_INFO("Setting encoder %" GST_PTR_FORMAT " bitrate to %s.", element, value);
++    gst_util_set_object_arg(G_OBJECT(element), "bitrate", value);
++}
++
+ static bool transform_create_encoder_element(struct wg_transform *transform,
+-        const gchar *output_mime, GstElement **first, GstElement **last)
++        const gchar *output_mime, UINT32 bitrate, GstElement **first, GstElement **last)
+ {
+     GstElement *element;
+ 
+     if (!strcmp(output_mime, "audio/x-raw") || !strcmp(output_mime, "video/x-raw"))
+         return true;
+ 
+-    return (element = find_element(GST_ELEMENT_FACTORY_TYPE_ENCODER, NULL, transform->output_caps))
+-            && append_element(transform->container, element, first, last);
++    if (!(element = find_element(GST_ELEMENT_FACTORY_TYPE_ENCODER, NULL, transform->output_caps)))
++        return false;
++    set_encoder_bitrate(element, bitrate);
++    return append_element(transform->container, element, first, last);
+ }
+ 
+ NTSTATUS wg_transform_create(void *args)
+@@ -739,6 +762,7 @@ NTSTATUS wg_transform_create(void *args)
+     if (!transform->my_sink)
+         goto out;
+ 
++    gst_segment_init(&transform->output_segment, GST_FORMAT_TIME);
+     gst_pad_set_element_private(transform->my_sink, transform);
+     gst_pad_set_event_function(transform->my_sink, transform_sink_event_cb);
+     gst_pad_set_query_function(transform->my_sink, transform_sink_query_cb);
+@@ -749,7 +773,8 @@ NTSTATUS wg_transform_create(void *args)
+         goto out;
+     if (!transform_create_converter_elements(transform, output_mime, &first, &last))
+         goto out;
+-    if (!transform_create_encoder_element(transform, output_mime, &first, &last))
++    if (!transform_create_encoder_element(transform, output_mime, IsEqualGUID(&params->output_type.major, &MFMediaType_Video)
++            ? params->output_type.u.video->compressedInfo.AvgBitrate : 0, &first, &last))
+         goto out;
+ 
+     if (!link_src_to_element(transform->my_src, first))
+@@ -1233,7 +1258,9 @@ NTSTATUS wg_transform_read_data(void *args)
+     GstVideoInfo src_video_info, dst_video_info;
+     struct wg_sample *sample = params->sample;
+     GstVideoAlignment align = {0};
++    GstClockTime running_time;
+     GstBuffer *output_buffer;
++    GstSegment *segment;
+     const char *output_mime;
+     GstCaps *output_caps;
+     bool discard_data;
+@@ -1294,6 +1321,13 @@ NTSTATUS wg_transform_read_data(void *args)
+     else
+         status = read_transform_output(sample, output_buffer);
+ 
++    /* Encoders using gst_video_encoder_set_min_pts() shift timestamps and compensate in the segment. */
++    segment = gst_sample_get_segment(transform->output_sample);
++    if ((sample->flags & (WG_SAMPLE_FLAG_PRESERVE_TIMESTAMPS | WG_SAMPLE_FLAG_HAS_PTS)) == WG_SAMPLE_FLAG_HAS_PTS
++            && segment && segment->format == GST_FORMAT_TIME && (running_time = gst_segment_to_running_time(segment,
++            GST_FORMAT_TIME, GST_BUFFER_PTS(output_buffer))) != GST_CLOCK_TIME_NONE)
++        sample->pts = running_time / 100;
++
+     if ((sample->flags & (WG_SAMPLE_FLAG_PRESERVE_TIMESTAMPS | WG_SAMPLE_FLAG_HAS_PTS)) ==
+             (WG_SAMPLE_FLAG_PRESERVE_TIMESTAMPS | WG_SAMPLE_FLAG_HAS_PTS))
+         sample->pts += transform->ts_offset;
+--- a/dlls/winegstreamer/winegstreamer_classes.idl
++++ b/dlls/winegstreamer/winegstreamer_classes.idl
+@@ -101,6 +101,12 @@ coclass wg_h264_decoder {}
+ ]
+ coclass wg_h264_encoder {}
+ 
++[
++    threading(both),
++    uuid(e23404d6-2d6c-4cdd-9321-3e7698ddcc01)
++]
++coclass wg_hevc_encoder {}
++
+ [
+     threading(both),
+     uuid(1f302877-aaab-40a3-b9e0-9f48daf35bc8)

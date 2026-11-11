@@ -1,0 +1,20 @@
+Subject: [PATCH] ntdll: Relocate low fixed-base images below 4GB
+
+When a 64-bit image with a fixed base below 4GB can't load at its preferred
+address, look for space below 4GB first instead of anywhere in the address
+space. Windows does the same. MinGW-built DLLs with 32-bit pseudo-relocations
+(Filmora's FFmpeg DLLs) break when they end up more than 2GB away from the
+DLLs they import data from, which shows up as loud noise or silence in audio.
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -3387,6 +3387,10 @@ static NTSTATUS map_image_view( struct file_view **view_ret, struct pe_image_inf
+     {
+         start = limit_low;
+         end = min( limit_high, get_wow_user_space_limit() );
++#ifdef _WIN64
++        /* Windows relocates fixed-base images bottom-up, keeping them within rel32 reach of their low neighbours */
++        if (!user_space_wow_limit && !top_down) end = min( limit_high, limit_4g );
++#endif
+     }
+     if (start < end && (start != limit_low || end != limit_high))
+     {

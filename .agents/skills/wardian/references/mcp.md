@@ -10,7 +10,9 @@ harness shows them prefixed, for example `mcp__wardian__screenshot` in Claude Co
 | `sessions` | `ls` | Everyone's sessions, with who started them. |
 | `launch` | `run --wait` | Waits for the first window and returns a screenshot by default. |
 | `screenshot` | `shot --settle` | Returns the image inline and saves it to a file. |
-| `input` | input commands, `do` | A batch of actions, optionally followed by a screenshot. |
+| `input` | input commands, `do`, `batch` | A batch of actions, optionally followed by a screenshot. Includes the steps that watch the screen. |
+| `frames` | `frames` | Filmstrip, frame files or a text report of what changed recently. |
+| `recorder` | `rec` | `action`: on, off, status. Only needed to replay moments you did not trigger. |
 | `windows` | `windows` | |
 | `wait` | `wait` | `for`: window, window_gone, settle, exit, log. |
 | `a11y` | `a11y` | `action`: tree, press, set. |
@@ -55,11 +57,37 @@ Action shapes:
 {"type": "hold", "keys": ["shift"]}
 {"type": "release"}
 {"type": "wait", "ms": 200}
+{"type": "key", "keys": "space", "hold_ms": 50}
 ```
+
+Steps that watch the screen (they report exact frame times; see "Catching fast things" in the
+skill):
+
+```json
+{"type": "wait_change", "region": [400, 300, 300, 200], "timeout_ms": 2000}
+{"type": "wait_still", "quiet_ms": 300}
+{"type": "wait_pixel", "x": 20, "y": 30, "color": "#ff0000", "gone": false}
+{"type": "find_color", "color": "#00ff00", "region": [0, 0, 640, 400], "click": "left"}
+{"type": "capture", "before_ms": 100, "after_ms": 400, "max_frames": 12, "out": ["filmstrip"]}
+{"type": "wait_frames", "n": 3}
+{"type": "at", "ms": 500}
+```
+
+`capture` filmstrips come back as images in the same result. `on_timeout` is `fail` (default,
+aborts the batch), `continue` or `stop`.
 
 A click without x and y clicks where the pointer is. Unknown fields are rejected, so a typo fails
 loudly instead of clicking the wrong thing. The whole batch is checked (keys, characters, window
 patterns) before anything runs, so a bad batch has no half-done effects.
+
+## Fast events
+
+`input` with `wait_change` then `capture` catches anything you trigger yourself, in one call and
+without the recorder. For things you did not trigger, `recorder` `on` (or `start` with
+`record: true`), then `frames` with `before_ms`. `screenshot` with `changed_within_ms` crops to
+what just changed. Both, and `capture` steps, take `margin` (default 6) to make the automatic
+crop larger or, when negative, tighter. `frames` with `out: "report"` is text only and nearly free. `start` with
+`refresh: 144` makes frames 6.9 ms apart instead of 16.7 ms.
 
 ## Images and tokens
 

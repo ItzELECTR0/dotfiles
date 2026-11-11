@@ -41,7 +41,7 @@ hl.window_rule({match = {class = "zen|zen-twilight", title = ".*Private Browsing
 hl.window_rule({match = {class = "^([Mm]inecraft\\*?(\\s.*)?|com\\.mojang\\.[Mm]inecraft.*|com-moulberry-pandora-LaunchWrapper|net-minecraft-client-main-Main|net\\.minecraft\\.client\\.main\\.Main|org-(prism|multimc|poly)launcher-EntryPoint)$"}, immediate = true, monitor = "DP-1", no_initial_focus = true, fullscreen = true, workspace = "2 silent"})
 hl.window_rule({match = {title = "^[Mm]inecraft\\*?\\s\\d[\\w.+-]*$"}, immediate = true, monitor = "DP-1", no_initial_focus = true, workspace = "2 silent"})
 hl.window_rule({match = {class = "[Pp]andora[Ll]auncher", title = "Minecraft Game Output"}, monitor = "DP-1", no_initial_focus = true, workspace = "2 silent"})
-hl.window_rule({match = {class = "Unity|[Uu]nity[Hh]ub-[Uu]nity-[Ee]ditor-.*"}, monitor = "DP-1", no_initial_focus = true, workspace = 3})
+hl.window_rule({match = {class = "Unity|Unity-.*|[Uu]nity[Hh]ub-[Uu]nity-[Ee]ditor-.*"}, monitor = "DP-1", no_initial_focus = true, workspace = 3})
 hl.window_rule({match = {class = "steam", title = "Steam Big Picture Mode"}, monitor = "DP-1", fullscreen = true, workspace = 2})
 hl.window_rule({match = {initial_class = "wondershare filmora.exe", class = "wondershare filmora.exe", title = "Wondershare Filmora"}, no_blur = true, monitor = "DP-1", workspace = 2})
 

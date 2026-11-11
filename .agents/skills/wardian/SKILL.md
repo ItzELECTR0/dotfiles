@@ -19,7 +19,9 @@ commands below. Everything else here applies to both.
 
 1. Never act on the live desktop. Do not run `grim`, `ydotool`, `wtype`, `xdotool`, `wlrctl`,
    screenshot tools or `hyprctl` dispatchers to test an app. Run such tools inside a session with
-   `wardian -s NAME exec -- TOOL ...`, which gives them the session's environment.
+   `wardian -s NAME exec -- TOOL ...`, which gives them the session's environment. Only when the
+   user explicitly asks for their real screen, prefix the command with `WARDIAN_LIVE=1` so the
+   guard hook lets it through.
 2. One session per task, one per parallel agent. Pass `-s NAME` on every command. Your shell
    forgets exported variables between tool calls, so do not rely on `export` or `eval`. Wardian
    never guesses a session: without `-s` it fails and lists what is running.
@@ -80,6 +82,75 @@ An ambiguous pattern is an error that lists the candidates.
 Keep sessions at or under about 1500 pixels wide (the default is 1280x800). Larger screenshots
 get downscaled before a model sees them, and estimated coordinates drift.
 
+## Catching fast things
+
+None of this is needed for an ordinary screenshot. Reach for it when something happens too fast
+to look at afterwards: an attack animation, a flash, a tooltip, a transition, a key that should
+land on the exact frame something appears.
+
+The screen updates on the compositor's frame clock: 60 Hz by default, so one frame is 16.7 ms.
+`start --refresh 144` makes it 6.9 ms, which catches faster animations. Every frame in which
+pixels really changed is timestamped to the millisecond. An app that draws faster than the clock
+still shows only one frame per tick.
+
+When you trigger the event yourself, put it in one batch. Waits and captures are steps in the same
+list as clicks and keys, run by the session host with no round trips in between:
+
+```bash
+wardian -s demo batch '[
+  {"type":"key","keys":"space","hold_ms":50},
+  {"type":"wait_change","region":[400,300,300,200],"timeout_ms":2000},
+  {"type":"capture","before_ms":100,"after_ms":400,"max_frames":12}
+]'
+```
+
+`wait_change` returns on the first frame where the region differs from how it looked when the
+step began, and `capture` then centres a filmstrip on that frame: one image of the changed area
+from each frame, labelled `#frame +ms` (negative is before the change). The result says how long
+after the last input the change appeared (`since_input_ms`), so you also learn the app's input
+latency. Steps that watch the screen:
+
+| Step | Does |
+| --- | --- |
+| `wait_change {region?, min_pixels?, tolerance?}` | Until pixels differ from the start of the step |
+| `wait_still {region?, quiet_ms?}` | Until the region has not changed for `quiet_ms` (exact, per pixel) |
+| `wait_pixel {x, y, color, gone?}` | Until a pixel is (or stops being) a colour, `#rrggbb` |
+| `find_color {color, region?, click?}` | Where a colour is, its centre, and optionally click it |
+| `capture {before_ms?, after_ms?, region?, margin?, max_frames?, out?}` | Frames around a moment; `margin` sizes the automatic crop |
+| `wait_frames {n}`, `at {ms}` | Wait n frames, or until ms after the batch began |
+
+Any step can take `window` (region relative to that window), `tolerance` (largest per-channel
+difference still counted as equal, default 0) and `min_pixels`. A blinking caret changes a few
+pixels, so use `min_pixels` or a region that excludes it. If a watch times out the batch stops with
+an error instead of carrying on, so a click after `wait_change` never lands on a screen that did
+not change. `on_timeout: "continue"` runs the next step anyway; `"stop"` ends the batch quietly.
+Default timeout is 5 s.
+
+`key` and `click` take `hold_ms`. Games that poll input once per frame miss a press shorter than a
+frame, so hold the key for at least one frame (`"hold_ms": 40`).
+
+For events you cannot trigger or predict, turn on the recorder and look back:
+
+```bash
+wardian start game --gpu --record           # or later: wardian -s game rec on
+# ... something flashes ...
+wardian -s game frames --before 500         # filmstrip of what changed in the last 500 ms
+wardian -s game frames --before 500 --out report   # text only: when, where, how many pixels
+wardian -s game frames --after 300 --region 400,300,200,100
+wardian -s game shot --changed 200          # screenshot cropped to what changed in 200 ms
+wardian -s game rec off
+```
+
+`frames` crops to the box around whatever changed unless you give `--region` or `--window`.
+`--margin PX` sets how much surrounding context that crop gets: 6 by default, larger to see more of
+the neighbourhood, negative to crop tighter (`shot --changed 200 --margin 40`). It shows at most
+16 changed frames (`--max-frames`, `--max-width` to spend fewer tokens). `--out
+files` writes a PNG per frame and an `index.json`; `--out report` costs almost nothing. `--after`
+keeps recording forward and works without the recorder. The recorder keeps 3 s by default
+(`rec on --seconds`, `--max-mb`) in memory, and only the changed pixels of each frame, so a
+screen that changes everywhere every frame fills the limit fast: `rec` shows how much history it
+holds. It costs CPU only while on.
+
 ## Acting
 
 ```bash
@@ -92,7 +163,7 @@ wardian -s demo drag 100 100 400 300          # press, glide, release; --ms for 
 wardian -s demo down && wardian -s demo up    # raw button presses
 wardian -s demo scroll 3 --at 640 400         # positive is down; --dx for sideways
 wardian -s demo type 'some text'              # - reads the text from stdin
-wardian -s demo key ctrl+shift+t Return F5    # combos, pressed in order
+wardian -s demo key ctrl+shift+t Return F5    # combos, pressed in order; --hold MS to keep down
 wardian -s demo hold shift                    # stays down across later commands
 wardian -s demo release                       # lets go of everything held
 ```
@@ -125,8 +196,10 @@ EOF
 ```
 
 Each line is a normal command without `wardian` and `-s`; `#` starts a comment line. The script
-stops at the first failing line and names it. Allowed: input, `wait`, `shot`, `windows`, `a11y`,
-`sway`, `run`, `kill`, `audio`, `ps`, `logs`, `status`.
+stops at the first failing line and names it. Allowed: input, `wait`, `shot`, `frames`, `rec`,
+`batch`, `windows`, `a11y`, `sway`, `run`, `kill`, `audio`, `ps`, `logs`, `status`. A script is one
+request per line; `batch` sends a whole JSON list in one request, which is what you want when
+timing matters.
 
 ## Widgets by name (accessibility)
 
@@ -156,9 +229,13 @@ wardian -s demo wait settle --quiet 500              # until 500 ms without chan
 wardian -s demo wait exit myapp                      # until it exits; prints how
 wardian -s demo wait log myapp 'Server started'      # until its output contains this
 wardian -s demo wait ms 300                          # a plain pause, when nothing else fits
+wardian -s demo wait change --region 0,0,300,100     # until those pixels differ, frame-exact
+wardian -s demo wait pixel 20 30 '#ff0000'           # until a pixel is that colour; --gone
+wardian -s demo wait color '#00ff00' --click         # until a colour appears, then click it
 ```
 
-Each takes `--timeout SECS`. A timeout is an error that describes what was there instead.
+`wait settle` ignores changes smaller than about 64 pixels square; the exact waits and
+`wait_still` count every pixel. Each takes `--timeout SECS`. A timeout is an error that describes what was there instead.
 `wait settle` and `run --wait` exit with code 3 when time runs out without anything failing.
 
 ## Apps
@@ -218,6 +295,7 @@ The isolation guards against accidents, not hostile code. Do not run untrusted s
 ```bash
 wardian start NAME --size 1600x900 --scale 2   # HiDPI; coordinates stay in screenshot pixels
 wardian start NAME --gpu                       # GPU rendering for games and 3D; default is CPU
+wardian start NAME --refresh 144 --record      # faster frame clock; rolling recording from the start
 wardian start NAME --no-x11 --audio off        # minimal
 wardian start NAME --idle 0 --keep             # never time out; keep files after stop
 wardian start NAME --layout de                 # keyboard layout for type and key

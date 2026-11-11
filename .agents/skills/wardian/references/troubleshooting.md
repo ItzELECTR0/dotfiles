@@ -77,6 +77,26 @@ go of everything. `status` shows what is held.
 **"'x' matches 2 windows; pick one with id:N".** Narrow it: `title:...`, `id:N` from
 `windows`, or `@name` for the app you launched.
 
+## Fast events and the recorder
+
+**"the recorder is off, so nothing was recorded".** `frames` can only replay what was recorded.
+Turn on `rec on` (or `start --record`) before the event, or use a `capture` step inside an
+`input` batch, which arms the recorder itself. `frames --after MS` records forward without it.
+
+**A wait step fired on the very first frame.** Something in the region animates (a caret, a
+clock, a spinner). Narrow the region, or raise `min_pixels` or `tolerance`.
+
+**"nothing changed in region ... within N ms".** The wait timed out and aborted the batch on
+purpose. Either the app did not react (check it has focus; `hold_ms` for games that poll input),
+the region is wrong, or it needs more time. `on_timeout: "continue"` carries on regardless.
+
+**A filmstrip shows fewer frames than expected.** The compositor delivers one frame per tick (16.7
+ms at 60 Hz), and an app that draws faster shows only the last one. Start with `--refresh 144`.
+`frames` says when it shows only some of the changed frames; raise `--max-frames`.
+
+**`rec` shows little history.** The recorder keeps changed pixels only, under a memory limit
+(`rec on --max-mb`, default 512). A screen that changes everywhere every frame fills it quickly.
+
 ## Accessibility
 
 **`a11y` shows nothing for the app.** The toolkit exposes nothing (games, Wine, many custom
@@ -107,5 +127,16 @@ audio mute` stops it at once. Never leave a session unmuted.
 
 ## The guard hook
 
-If a Claude Code hook asks about a command such as `grim` or `ydotool`, the command would have
-acted on the live desktop. Run it inside a session instead: `wardian -s NAME exec -- grim out.png`.
+"Blocked by the Wardian guard" means the command would have captured or driven the user's live
+desktop. Pick the case that fits:
+
+- Testing an app: use a session instead, `wardian -s NAME shot` or
+  `wardian -s NAME exec -- grim out.png`.
+- Working with your own private X server or compositor (Xvfb, Xephyr, a nested sway): set
+  `DISPLAY` or `WAYLAND_DISPLAY` to it in the same command, such as `DISPLAY=:99 xdotool key a`.
+  An `export` earlier in the command, or a sourced file that exports it, works too.
+- The user explicitly asked for their real screen or allowed using their desktop: rerun the same
+  command prefixed with `WARDIAN_LIVE=1`.
+
+Read-only queries (`xdotool search`, `--help`) and text that only mentions a tool (here-document
+bodies, quoted strings, comments) are never blocked.

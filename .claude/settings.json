@@ -34,9 +34,10 @@
   },
   "enabledPlugins": {
     "rust-analyzer-lsp@claude-plugins-official": true,
-    "caveman@caveman": true,
     "frontend-design@claude-plugins-official": true,
-    "unity@unity-agent-plugin": true
+    "unity@unity-agent-plugin": true,
+    "idle-compact@anthropic-plugin-directory": true,
+    "caveman@synced": false
   },
   "extraKnownMarketplaces": {
     "caveman": {
@@ -58,15 +59,26 @@
       "effortLevel": "high"
     },
     "claude-opus-5-5": {
-      "effortLevel": "xhigh"
+      "effortLevel": "medium"
     },
     "claude-sonnet-5-5": {
       "effortLevel": "medium"
+    },
+    "claude-fable-5-2": {
+      "effortLevel": "high"
     }
   },
   "autoCompactWindow": 500000,
   "promptSuggestionEnabled": false,
   "askUserQuestionTimeout": "10m",
+  "pluginConfigs": {
+    "idle-compact@anthropic-plugin-directory": {
+      "options": {
+        "idleMinutes": 50,
+        "minTokens": 50000
+      }
+    }
+  },
   "timeFormat": "24-hour",
   "theme": "dark",
   "editorMode": "normal",

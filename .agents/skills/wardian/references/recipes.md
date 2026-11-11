@@ -91,6 +91,23 @@ wardian -s game run --wait -- vkcube
 Hold keys for movement (`hold w`, `wait ms 800`, `release`). Modifiers are real key presses.
 Pointer input is absolute; games that capture the mouse for mouse-look may ignore it.
 
+Games poll input once per frame, so a bare `key` tap (a couple of milliseconds) can be missed
+entirely. Use `key --hold 40` (MCP: `hold_ms`), at least one frame long. To study something too
+fast to screenshot, such as an attack or a hit flash, start with `--gpu --refresh 144`, then press
+the key and capture in one batch:
+
+```bash
+wardian -s game batch '[
+  {"type":"key","keys":"j","hold_ms":40},
+  {"type":"wait_change","region":[500,300,400,300],"min_pixels":50,"timeout_ms":3000},
+  {"type":"capture","before_ms":50,"after_ms":600,"max_frames":16,"max_width":1400}
+]'
+```
+
+The result lists each frame's time and how many pixels changed, and says how long after the key
+the first change appeared. Raise `min_pixels` or shrink the region so idle animation (a waving
+flag, a blinking cursor) does not fire the wait early.
+
 ## Wine (advice)
 
 Never use the user's existing prefixes: they hold real installs and saves, and a second
@@ -139,6 +156,9 @@ wardian -s demo run --name rec -- wf-recorder -f "$PWD/demo.mp4"
 wardian -s demo kill rec --signal INT   # INT lets it finish the file
 wardian -s demo wait exit rec
 ```
+
+For something that only lasts a few frames, `frames` is better than a video: it gives you the
+frames themselves, labelled in milliseconds, as one image.
 
 For a single still with exact pixels, `shot` is better than `exec -- grim`, though both capture
 the session and never the desktop.

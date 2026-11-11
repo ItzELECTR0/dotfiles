@@ -67,111 +67,324 @@ function Test-PodmanComposeProject {
     return $false
 }
 
-function Start-PodmanContainerUpdate {
+function Invoke-PodmanProjectCommand {
+    [CmdletBinding()]
     param(
+        [Parameter(Mandatory)]
+        [pscustomobject]$Project,
+
+        [Parameter(Mandatory)]
+        [string[]]$Arguments,
+
+        [Parameter(Mandatory)]
+        [string]$Action,
+
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [System.Collections.Generic.List[string]]$Failures
+    )
+
+    $command = "podman compose $($Arguments -join ' ')"
+
+    try {
+        Push-Location -LiteralPath $Project.Path -ErrorAction Stop
+
+        try {
+            # Show Compose output, including pull progress and errors.
+            & podman compose @Arguments | Out-Host
+
+            # Native command failures do not always throw PowerShell
+            # exceptions, so inspect the exit code explicitly.
+            $exitCode = $LASTEXITCODE
+
+            if ($exitCode -ne 0) {
+                throw "$command exited with code $exitCode."
+            }
+        }
+        finally {
+            Pop-Location
+        }
+
+        Write-Host "  ✓ $($Project.Name) $Action" -ForegroundColor Green
+    }
+    catch {
+        $message = "$($Project.Name): $Action"
+        $detail = $_.Exception.Message
+
+        [void]$Failures.Add("$message — $detail")
+
+        Write-Host "  ✗ $message" -ForegroundColor Red
+        Write-Host "    $detail" -ForegroundColor DarkRed
+    }
+}
+
+function Invoke-PodmanProjects {
+    [CmdletBinding(
+        DefaultParameterSetName = 'Update',
+        PositionalBinding = $false
+    )]
+    param(
+        [Parameter(ParameterSetName = 'Update')]
+        [switch]$Update,
+
+        [Parameter(Mandatory, ParameterSetName = 'Stop')]
+        [switch]$Stop,
+
+        [Parameter(Mandatory, ParameterSetName = 'Start')]
+        [switch]$Start,
+
+        [Parameter(Mandatory, ParameterSetName = 'Restart')]
+        [switch]$Restart,
+
+        [Parameter(Mandatory, ParameterSetName = 'Pull')]
+        [switch]$Pull,
+
+        [Parameter(Position = 0)]
+        [string]$Name,
+
         [string]$BasePath = "$HOME/.containers"
     )
-    
-    $containers = @(
-        "Jellyfin",
-        "Matrix",
-        "SearXNG",
-        "Vaultwarden"
+
+    if ($PSBoundParameters.Count -eq 0) {
+    Write-Host ''
+    Write-Host 'Podman Compose Project Manager' -ForegroundColor Cyan
+    Write-Host ''
+    Write-Host 'Usage: pods -Operation [ProjectName] [-BasePath Path]'
+    Write-Host ''
+    Write-Host 'Operations:' -ForegroundColor Yellow
+    Write-Host '  -Update   Stop, pull images, and recreate containers'
+    Write-Host '  -Stop     Stop containers without removing them'
+    Write-Host '  -Start    Start existing stopped containers'
+    Write-Host '  -Restart  Restart containers without pulling images'
+    Write-Host '  -Pull     Pull images without restarting containers'
+    Write-Host ''
+    Write-Host 'Examples:' -ForegroundColor Yellow
+    Write-Host '  pods -Update'
+    Write-Host '  pods -Update Jellyfin'
+    Write-Host '  pods -Stop'
+    Write-Host '  pods -Start Matrix'
+    Write-Host '  pods -Restart Jellyfin'
+    Write-Host '  pods -Pull Immich'
+    Write-Host ''
+    Write-Host 'Omit ProjectName to target all configured projects.'
+    Write-Host 'Use -BasePath to add a custom project search directory.'
+    Write-Host ''
+
+    return
+}
+
+    $action = $PSCmdlet.ParameterSetName
+    $namedSelection = $PSBoundParameters.ContainsKey('Name')
+
+    $managedProjects = @(
+        'Jellyfin'
+        'Matrix'
+        'SearXNG'
+        'Vaultwarden'
     )
-    
-    $basePaths = @($BasePath, "$HOME/.containers", "$HOME/.podman", "$HOME/.docker") | Select-Object -Unique
+
+    # Search the custom root first, then the usual locations.
+    $searchRoots = @(
+        $BasePath
+        (Join-Path $HOME '.containers')
+        (Join-Path $HOME '.podman')
+        (Join-Path $HOME '.docker')
+    ) | Select-Object -Unique
+
+    if ($namedSelection -and [string]::IsNullOrWhiteSpace($Name)) {
+        throw 'Project name cannot be empty.'
+    }
+
+    $requestedNames = if ($namedSelection) {
+        @($Name)
+    }
+    else {
+        $managedProjects
+    }
+
+    # Locate and validate the requested Compose projects.
     $projects = @(
-        foreach ($container in $containers) {
-            foreach ($root in $basePaths) {
-                $containerPath = Join-Path $root $container
-                if ((Test-Path $containerPath) -and (Test-PodmanComposeProject $containerPath)) {
-                    [pscustomobject]@{ Name = $container; Path = $containerPath }
+        foreach ($requestedName in $requestedNames) {
+            $foundProject = $null
+
+            foreach ($root in $searchRoots) {
+                if (-not (Test-Path -LiteralPath $root -PathType Container)) {
+                    continue
+                }
+
+                $directory = Get-ChildItem `
+                    -LiteralPath $root `
+                    -Directory `
+                    -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Name -ieq $requestedName } |
+                    Select-Object -First 1
+
+                if (
+                    $null -ne $directory -and
+                    (Test-PodmanComposeProject $directory.FullName)
+                ) {
+                    $foundProject = [pscustomobject]@{
+                        Name = $directory.Name
+                        Path = $directory.FullName
+                    }
+
                     break
                 }
+            }
+
+            if ($null -ne $foundProject) {
+                $foundProject
+            }
+            elseif ($namedSelection) {
+                throw "No valid Compose project named '$requestedName' was found under: $($searchRoots -join ', ')"
             }
         }
     )
 
-    $totalSteps = $projects.Count * 3
+    if ($projects.Count -eq 0) {
+        Write-Warning 'No configured Compose projects were found.'
+        return
+    }
+
+    # Define the command sequence for each operation.
+    switch ($action) {
+        'Update' {
+            $phases = @(
+                [pscustomobject]@{
+                    Title          = 'Stopping containers'
+                    Arguments      = @('down')
+                    ResultText     = 'stopped'
+                    ClearLogsAfter = $true
+                }
+                [pscustomobject]@{
+                    Title          = 'Pulling images'
+                    Arguments      = @('pull')
+                    ResultText     = 'images pulled'
+                    ClearLogsAfter = $false
+                }
+                [pscustomobject]@{
+                    Title          = 'Starting containers'
+                    Arguments      = @('up', '-d')
+                    ResultText     = 'started'
+                    ClearLogsAfter = $false
+                }
+            )
+        }
+
+        'Stop' {
+            $phases = @(
+                [pscustomobject]@{
+                    Title          = 'Stopping containers'
+                    Arguments      = @('stop')
+                    ResultText     = 'stopped'
+                    ClearLogsAfter = $false
+                }
+            )
+        }
+
+        'Start' {
+            $phases = @(
+                [pscustomobject]@{
+                    Title          = 'Starting containers'
+                    Arguments      = @('start')
+                    ResultText     = 'started'
+                    ClearLogsAfter = $false
+                }
+            )
+        }
+
+        'Restart' {
+            $phases = @(
+                [pscustomobject]@{
+                    Title          = 'Restarting containers'
+                    Arguments      = @('restart')
+                    ResultText     = 'restarted'
+                    ClearLogsAfter = $false
+                }
+            )
+        }
+
+        'Pull' {
+            $phases = @(
+                [pscustomobject]@{
+                    Title          = 'Pulling images'
+                    Arguments      = @('pull')
+                    ResultText     = 'images pulled'
+                    ClearLogsAfter = $false
+                }
+            )
+        }
+    }
+
+    $totalSteps = $projects.Count * $phases.Count
     $currentStep = 0
-    
-    Write-Host "Starting Podman container updates..." -ForegroundColor Cyan
-    Write-Host ""
-    
-    # Phase 1: Stop all containers
-    Write-Host "Phase 1: Stopping containers..." -ForegroundColor Yellow
-    foreach ($project in $projects) {
-        $currentStep++
-        $container = $project.Name
-        $containerPath = $project.Path
-        
-        Write-Progress -Activity "Updating Podman Containers" -Status "Stopping $container" -PercentComplete (($currentStep / $totalSteps) * 100)
-        
-        Push-Location $containerPath
-        try {
-            podman compose down 2>&1 | Out-Null
-            Write-Host "  ✓ $container stopped" -ForegroundColor Green
+    $phaseNumber = 0
+
+    $failures = [System.Collections.Generic.List[string]]::new()
+
+    $target = if ($namedSelection) {
+        $projects[0].Name
+    }
+    else {
+        'all configured projects'
+    }
+
+    Write-Host "Podman projects: $action ($target)" -ForegroundColor Cyan
+    Write-Host ''
+
+    foreach ($phase in $phases) {
+        $phaseNumber++
+
+        Write-Host "Phase $phaseNumber/$($phases.Count): $($phase.Title)..." `
+            -ForegroundColor Yellow
+
+        foreach ($project in $projects) {
+            $currentStep++
+
+            $percentComplete = [int][Math]::Floor(
+                (($currentStep - 1) / $totalSteps) * 100
+            )
+
+            Write-Progress `
+                -Id 1 `
+                -Activity "Podman Projects: $action" `
+                -Status "Step $currentStep/$totalSteps — $($phase.Title): $($project.Name)" `
+                -PercentComplete $percentComplete
+
+            Invoke-PodmanProjectCommand `
+                -Project $project `
+                -Arguments $phase.Arguments `
+                -Action $phase.ResultText `
+                -Failures $failures
+
+            Write-Progress `
+                -Id 1 `
+                -Activity "Podman Projects: $action" `
+                -Status "Completed step $currentStep/$totalSteps" `
+                -PercentComplete ([int](100 * $currentStep / $totalSteps))
         }
-        catch {
-            Write-Error "  ✗ $container failed to stop: $($_.Exception.Message)"
+
+        if ($phase.ClearLogsAfter) {
+            Clear-CustOTALogs
         }
-        finally {
-            Pop-Location
+
+        Write-Host ''
+    }
+
+    Write-Progress -Id 1 -Activity "Podman Projects: $action" -Completed
+
+    if ($failures.Count -eq 0) {
+        Write-Host "Podman operation '$action' completed." `
+            -ForegroundColor Green
+    }
+    else {
+        Write-Host "$($failures.Count) command(s) failed:" `
+            -ForegroundColor Red
+
+        foreach ($failure in $failures) {
+            Write-Host "  - $failure" -ForegroundColor Red
         }
     }
-    
-    Clear-CustOTALogs
-    Write-Host ""
-    
-    # Phase 2: Pull all images
-    Write-Host "Phase 2: Pulling images..." -ForegroundColor Yellow
-    foreach ($project in $projects) {
-        $currentStep++
-        $container = $project.Name
-        $containerPath = $project.Path
-        
-        Write-Progress -Activity "Updating Podman Containers" -Status "Pulling images for $container" -PercentComplete (($currentStep / $totalSteps) * 100)
-        
-        Push-Location $containerPath
-        try {
-            podman compose pull 2>&1 | Out-Null
-            Write-Host "  ✓ $container images pulled" -ForegroundColor Green
-        }
-        catch {
-            Write-Error "  ✗ $container failed to pull: $($_.Exception.Message)"
-        }
-        finally {
-            Pop-Location
-        }
-    }
-    
-    Write-Host ""
-    
-    # Phase 3: Start all containers
-    Write-Host "Phase 3: Starting containers..." -ForegroundColor Green
-    foreach ($project in $projects) {
-        $currentStep++
-        $container = $project.Name
-        $containerPath = $project.Path
-        
-        Write-Progress -Activity "Updating Podman Containers" -Status "Starting $container" -PercentComplete (($currentStep / $totalSteps) * 100)
-        
-        Push-Location $containerPath
-        try {
-            podman compose up -d 2>&1 | Out-Null
-            Write-Host "  ✓ $container started" -ForegroundColor Green
-        }
-        catch {
-            Write-Error "  ✗ $container failed to start: $($_.Exception.Message)"
-        }
-        finally {
-            Pop-Location
-        }
-    }
-    
-    Write-Progress -Activity "Updating Podman Containers" -Completed
-    Write-Host ""
-    Write-Host "All containers updated" -ForegroundColor Green
 }
 
 function Update-EFIstub {
@@ -398,47 +611,46 @@ function Update-ElectricAUR {
     }
 
     Push-Location $RepoPath
+    try {
+        $repoDb = "$RepoName.db.tar.gz"
 
-    $repoDb = "$RepoName.db.tar.gz"
+        $packages = @(Get-ChildItem -File | Where-Object Name -match '\.pkg\.tar(\.\w+)?$')
 
-    $packages = Get-ChildItem -Filter "*.pkg.tar.*"
+        if (Test-Path $repoDb) {
+            # bsdtar globs member names by default; GNU tar needs --wildcards.
+            $dbEntries = @(bsdtar -xOf $repoDb '*/desc' |
+                Select-String '^%NAME%$' -Context 0,1 |
+                ForEach-Object { $_.Context.PostContext[0].Trim() })
 
-    if ($packages.Count -eq 0) {
-        Write-Warning "No packages found."
-        Pop-Location
-        return
-    }
+            $presentNames = @($packages | ForEach-Object {
+                bsdtar -xOf $_.Name .PKGINFO |
+                    Select-String '^pkgname = (.+)$' |
+                    ForEach-Object { $_.Matches[0].Groups[1].Value.Trim() }
+            })
 
-    if (Test-Path $repoDb) {
-        Write-Host "Cleaning old entries from repo..."
+            $stale = @($dbEntries | Where-Object { $_ -notin $presentNames })
 
-        $currentEntries = tar -xOf $repoDb */desc 2>$null |
-            Select-String "%NAME%" -Context 0,1 |
-            ForEach-Object { $_.Context.PostContext[0].Trim() }
-
-        $currentPkgNames = $packages | ForEach-Object {
-            tar -xOf $_ .PKGINFO 2>$null |
-            Select-String "^pkgname = " |
-            ForEach-Object { ($_ -split " = ")[1].Trim() }
-        }
-
-        $currentPkgNames = $currentPkgNames | Sort-Object -Unique
-
-        foreach ($entry in $currentEntries) {
-            if ($entry -notin $currentPkgNames) {
-                Write-Host "Removing stale package: $entry"
-                repo-remove $repoDb $entry | Out-Null
+            if ($stale.Count -gt 0) {
+                Write-Host "Removing stale entries: $($stale -join ', ')"
+                repo-remove $repoDb @stale
+                if ($LASTEXITCODE -ne 0) { throw "repo-remove failed (exit $LASTEXITCODE)" }
             }
         }
+
+        if ($packages.Count -eq 0) {
+            Write-Warning "No packages found."
+            return
+        }
+
+        Write-Host "Adding/updating packages..."
+        repo-add $repoDb @($packages.Name)
+        if ($LASTEXITCODE -ne 0) { throw "repo-add failed (exit $LASTEXITCODE)" }
+
+        Write-Host "Repository updated: $repoDb"
     }
-
-    Write-Host "Adding/updating packages..."
-
-    repo-add $repoDb ($packages | ForEach-Object { $_.Name })
-
-    Write-Host "Repository updated: $repoDb"
-
-    Pop-Location
+    finally {
+        Pop-Location
+    }
 }
 
 function Update-Flatpak {

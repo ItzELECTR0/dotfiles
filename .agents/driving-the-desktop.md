@@ -26,6 +26,10 @@ Anything that uses the live pointer or focus, including `ydotool` clicks and the
 needs the user's explicit permission in the current conversation. That usually means they are stepping
 away (see `remote-handover.md`). Permission covers that one task, not the rest of the session.
 
+In Claude Code the Wardian guard hook denies live-desktop capture and input commands (`grim`,
+`ydotool`, `xdotool` against the real display, ...). Once permission is given, prefix them with
+`WARDIAN_LIVE=1`. Commands aimed at a private display (`DISPLAY=:99`) pass without it.
+
 ## Wardian sessions
 
 Wardian (`~/Development/Projects/Rust/Wardian`) runs private headless sway sessions, as many in

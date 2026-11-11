@@ -1,7 +1,7 @@
 #!/bin/bash
 
-# Extract cover art from FLAC files for Jellyfin
-# Usage: ./extract_covers.sh [--dry-run] [--check-all] [--jobs N]
+# Extract cover art and normalise NFO names for the Jellyfin music library
+# Usage: mediactl.sh [--dry-run] [--check-all] [--jobs N]
 
 MUSIC_DIR="/home/ELECTRO/Media/Music"
 DRY_RUN=false
@@ -111,30 +111,152 @@ TRASH_PRUNE=(
     ! -iname 'RECYCLER'
 )
 
+AUDIO_RE='.*\.(flac|mp3|m4a|opus|ogg|wav|aac|wma|ape|wv)'
+DISC_RE='^(disc|disk|cd)[ ._-]*[0-9]+'
+
+# Prints artist or album for an NFO, judged by its root element.
+nfo_root() {
+    awk 'match($0, /^[ \t]*<(artist|album)[ \t>]/) {
+             s = tolower(substr($0, RSTART, RLENGTH)); gsub(/[^a-z]/, "", s)
+             print s; exit
+         }' "$1" 2>/dev/null
+}
+
+# Classify by content, not depth: audio makes an album, a parent of albums
+# or a folder with artist NFO makes an artist, anything else is a category.
+ALBUMS=()
+ARTISTS=()
+declare -A ARTIST_ALBUMS
+
+discover_library() {
+    local -A is_album is_artist
+    local d base album parent f
+    while IFS= read -r -d '' d; do
+        album="$d"
+        base="${d##*/}"
+        if [[ "${base,,}" =~ $DISC_RE && "${d%/*}" != "$MUSIC_DIR" ]]; then
+            album="${d%/*}"
+        fi
+        is_album["$album"]=1
+    done < <(find "$MUSIC_DIR" "${TRASH_PRUNE[@]}" -type f -regextype posix-extended \
+                 -iregex "$AUDIO_RE" -printf '%h\0' | sort -zu)
+
+    for album in "${!is_album[@]}"; do
+        parent="${album%/*}"
+        [[ "$parent" != "$MUSIC_DIR" ]] && is_artist["$parent"]=1
+    done
+
+    while IFS= read -r -d '' f; do
+        [[ "$(nfo_root "$f")" == artist ]] && is_artist["${f%/*}"]=1
+    done < <(find "$MUSIC_DIR" -mindepth 2 "${TRASH_PRUNE[@]}" -type f -iname '*.nfo' -print0)
+
+    for d in "${!is_album[@]}"; do
+        if [[ -n "${is_artist[$d]:-}" ]]; then
+            printf 'Warning: %s holds audio and albums, skipping\n' "$d" >&2
+            unset 'is_album[$d]' 'is_artist[$d]'
+        fi
+    done
+
+    mapfile -d '' -t ALBUMS < <(printf '%s\0' "${!is_album[@]}" | sort -z)
+    mapfile -d '' -t ARTISTS < <(printf '%s\0' "${!is_artist[@]}" | sort -z)
+
+    for album in "${ALBUMS[@]}"; do
+        ARTIST_ALBUMS["${album%/*}"]+="${album##*/}"$'\n'
+    done
+}
+
+discover_library
+
 # Check all mode
 if [[ "$CHECK_ALL" == true ]]; then
     printf 'Listing all artists and albums...\n========================================\n'
-    while IFS= read -r artist_dir; do
-        artist_name="${artist_dir##*/}"
-        albums=()
-        while IFS= read -r album_dir; do
-            albums+=( "${album_dir##*/}" )
-        done < <(find "$artist_dir" -mindepth 1 -maxdepth 1 -type d \
-                     "${TRASH_PRUNE[@]}" | sort)
-        if [[ ${#albums[@]} -gt 0 ]]; then
-            printf "${COLOR_ARTIST}%s${COLOR_RESET}: " "$artist_name"
-            for (( i=0; i<${#albums[@]}; i++ )); do
-                printf "${COLOR_ALBUM}%s${COLOR_RESET}" "${albums[$i]}"
-                (( i < ${#albums[@]}-1 )) && printf ', '
-            done
-            printf '\n'
-        fi
-    done < <(find "$MUSIC_DIR" -mindepth 1 -maxdepth 1 -type d \
-                 "${TRASH_PRUNE[@]}" | sort)
+    for artist_dir in "${ARTISTS[@]}"; do
+        [[ -n "${ARTIST_ALBUMS[$artist_dir]:-}" ]] || continue
+        rel="${artist_dir#"$MUSIC_DIR"/}"
+        label="${artist_dir##*/}"
+        [[ "$rel" == */* ]] && label+=" (${rel%/*})"
+        printf "${COLOR_ARTIST}%s${COLOR_RESET}: " "$label"
+        mapfile -t albums < <(printf '%s' "${ARTIST_ALBUMS[$artist_dir]}" | sort)
+        for (( i=0; i<${#albums[@]}; i++ )); do
+            printf "${COLOR_ALBUM}%s${COLOR_RESET}" "${albums[$i]}"
+            (( i < ${#albums[@]}-1 )) && printf ', '
+        done
+        printf '\n'
+    done
     exit 0
 fi
 
-# export so xargs workers can call it
+# Gives <dir>/<kind>.nfo the right content: renames a lone matching NFO,
+# repairs one that was named for the wrong kind, never overwrites.
+normalize_nfo() {
+    local dir="$1" kind="$2" other
+    local -n _out="$3" _status="$4"
+    [[ "$kind" == artist ]] && other=album || other=artist
+    local target="$dir/$kind.nfo"
+    local f root name target_ok=false target_blocked=false
+    local -a cands=() unknown=() strays=()
+
+    while IFS= read -r -d '' f; do
+        name="${f##*/}"
+        root=$(nfo_root "$f")
+        if [[ "$f" == "$target" ]]; then
+            if [[ "$root" == "$other" ]]; then target_blocked=true; else target_ok=true; fi
+            continue
+        fi
+        case "$root" in
+            "$kind")  cands+=("$f") ;;
+            "$other") strays+=("$name") ;;
+            *)        unknown+=("$f") ;;
+        esac
+    done < <(find "$dir" -maxdepth 1 -type f -iname '*.nfo' -print0 | sort -z)
+
+    for name in "${strays[@]}"; do
+        _out+="  ! Metadata: $name holds $other metadata, left alone\n"
+    done
+
+    if [[ "$target_ok" == true ]]; then
+        for f in "${cands[@]}"; do
+            _out+="  ! Metadata: ${f##*/} also holds $kind metadata, left alone\n"
+        done
+        _out+="  → Metadata: $kind.nfo already exists\n"
+        _status=skip
+        return
+    elif [[ "$target_blocked" == true ]]; then
+        _out+="  ✗ Metadata: FAILED: $kind.nfo holds $other metadata\n"
+        _status=fail
+        return
+    fi
+
+    local -a sources=("${cands[@]}")
+    (( ${#sources[@]} )) || sources=("${unknown[@]}")
+
+    if (( ${#sources[@]} == 0 )); then
+        _out+="  → Metadata: No $kind NFO file found\n"
+        _status=skip
+    elif (( ${#sources[@]} > 1 )); then
+        _out+="  ✗ Metadata: FAILED: several candidates, can't pick one\n"
+        _status=fail
+    elif [[ "$DRY_RUN" == true ]]; then
+        _out+="  → Metadata: [DRY RUN] Would rename ${sources[0]##*/} → $kind.nfo\n"
+        _status=proc
+    elif mv -n -- "${sources[0]}" "$target"; then
+        _out+="  → Metadata: Renamed ${sources[0]##*/} → $kind.nfo\n"
+        _status=proc
+    else
+        _out+="  ✗ Metadata: FAILED: Could not rename ${sources[0]##*/} → $kind.nfo\n"
+        _status=fail
+    fi
+}
+
+process_artist() {
+    local dir="$1" out='' nfo_status=''
+    stat_inc total
+    out+="\nChecking: $dir [artist]\n"
+    normalize_nfo "$dir" artist out nfo_status
+    stat_inc "nfo_${nfo_status}"
+    printf '%b' "$out"
+}
+
 process_album() {
     local album_dir="$1"
     local out=''
@@ -234,29 +356,7 @@ process_album() {
     fi
 
     # metadata
-    if [[ -f "$album_dir/album.nfo" ]]; then
-        out+="  → Metadata: album.nfo already exists\n"
-        nfo_status=skip
-    else
-        local nfo_file
-        nfo_file=$(find "$album_dir" -maxdepth 1 -type f -iname '*.nfo' -print -quit)
-
-        if [[ -z "$nfo_file" ]]; then
-            out+="  → Metadata: No NFO file found\n"
-            nfo_status=skip
-        else
-            if [[ "$DRY_RUN" == true ]]; then
-                out+="  → Metadata: [DRY RUN] Would rename ${nfo_file##*/} → album.nfo\n"
-                nfo_status=proc
-            elif mv -- "$nfo_file" "$album_dir/album.nfo"; then
-                out+="  → Metadata: Renamed ${nfo_file##*/} → album.nfo\n"
-                nfo_status=proc
-            else
-                out+="  ✗ Metadata: FAILED: Could not rename ${nfo_file##*/} → album.nfo\n"
-                nfo_status=fail
-            fi
-        fi
-    fi
+    normalize_nfo "$album_dir" album out nfo_status
 
     # Stats
     stat_inc "cover_${cover_status}"
@@ -266,7 +366,7 @@ process_album() {
     printf '%b' "$out"  # single write output from parallel workers stays coherent
 }
 
-export -f process_album stat_inc
+export -f process_album process_artist normalize_nfo nfo_root stat_inc
 export STATS_DIR DRY_RUN
 
 # Main loop
@@ -275,9 +375,10 @@ printf 'Starting cover art extraction...\nScanning : %s\nJobs     : %s\n' \
     "$MUSIC_DIR" "$JOBS"
 printf -- '----------------------------------------\n'
 
-find "$MUSIC_DIR" -mindepth 2 -maxdepth 2 -type d \
-    "${TRASH_PRUNE[@]}" \
-    -print0 \
-| xargs -0 -P "$JOBS" -n 1 bash -c 'process_album "$1"' _
+{
+    for dir in "${ARTISTS[@]}"; do printf '%s\0%s\0' artist "$dir"; done
+    for dir in "${ALBUMS[@]}";  do printf '%s\0%s\0' album  "$dir"; done
+} | xargs -0 -P "$JOBS" -n 2 bash -c \
+    'if [[ $1 == artist ]]; then process_artist "$2"; else process_album "$2"; fi' _
 
 printf '\nExtraction complete!'

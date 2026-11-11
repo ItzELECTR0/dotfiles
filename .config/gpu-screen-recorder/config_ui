@@ -6,10 +6,12 @@
     "joystick_hotkeys_enable_option": "disable_hotkeys",
     "language": "",
     "notification_speed": "fast",
+    "rounded_corners": true,
     "show_hide_hotkey": {
       "key": 26,
       "modifiers": 16
     },
+    "show_tray_icon": false,
     "software_encoding_warning_shown": false,
     "tint_color": "nvidia",
     "wayland_warning_shown": true
@@ -44,11 +46,11 @@
       "framerate_mode": "auto",
       "low_power_mode": false,
       "overclock": false,
+      "pixel_format": "yuv420",
       "record_area_height": 1080,
       "record_area_option": "DP-1",
       "record_area_width": 1920,
       "record_cursor": true,
-      "restore_portal_session": true,
       "show_notifications": true,
       "use_led_indicator": false,
       "video_bitrate": 6000,
@@ -94,25 +96,31 @@
         {
           "application_audio_invert": false,
           "audio_inputs": [
-            "device:alsa_output.usb-HP__Inc_HyperX_Cloud_Alpha_Wireless_00000001-00.analog-stereo.monitor",
+            "device:alsa_output.usb-HP__Inc_HyperX_Cloud_Alpha_Wireless_00000001-00.analog-stereo.monitor"
+          ],
+          "name": "Desktop Audio"
+        },
+        {
+          "application_audio_invert": false,
+          "audio_inputs": [
             "device:alsa_input.usb-HP__Inc_HyperX_QuadCast_S-00.analog-stereo"
           ],
-          "name": ""
+          "name": "Microphone"
         }
       ],
       "change_video_resolution": false,
-      "codec": "hevc_10bit",
+      "codec": "hevc_hdr",
       "color_range": "full",
       "enable_vulkan_video_encoding": false,
       "fps": 60,
       "framerate_mode": "cfr",
       "low_power_mode": false,
       "overclock": false,
+      "pixel_format": "yuv420",
       "record_area_height": 1080,
       "record_area_option": "DP-1",
       "record_area_width": 1920,
       "record_cursor": true,
-      "restore_portal_session": true,
       "show_notifications": true,
       "use_led_indicator": false,
       "video_bitrate": 21700,
@@ -165,7 +173,6 @@
     "organize_into_folders": "no",
     "record_area_option": "focused_monitor",
     "record_cursor": true,
-    "restore_portal_session": true,
     "save_directory": "\/home\/ELECTRO\/Pictures",
     "save_screenshot_in_game_folder": false,
     "save_screenshot_to_clipboard": false,
@@ -215,11 +222,11 @@
       "framerate_mode": "auto",
       "low_power_mode": false,
       "overclock": false,
+      "pixel_format": "yuv420",
       "record_area_height": 0,
       "record_area_option": "focused_monitor",
       "record_area_width": 0,
       "record_cursor": true,
-      "restore_portal_session": true,
       "show_notifications": true,
       "use_led_indicator": false,
       "video_bitrate": 8000,

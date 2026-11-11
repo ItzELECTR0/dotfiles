@@ -1,3 +1,4 @@
+-- Noctalia --
 noctaliaBin       = "noctalia"
 noctalia          = noctaliaBin .. " msg"
 nocLauncher       = noctalia .. " panel-toggle launcher"
@@ -12,6 +13,11 @@ nocBrightnessDown = noctalia .. " brightness-down 5"
 nocLock           = noctalia .. " session lock"
 nocWindowSwitcher = noctalia .. " window-switcher"
 nocTailscale      = noctalia .. " panel-toggle davemhammer/tailscale:manager"
+
+-- SnipShot --
+spsh = "snipshot"
+spshBg = spsh .. " --daemon"
+snipshot = spsh .. " snip"
 
 function discord()
     local variants = {
@@ -68,5 +74,4 @@ sysinfo = "hyprsysteminfo"
 
 -- Set commands --
 menu = nocLauncher
-hyprcap = dirs.scripts .. "/hyprcap.sh"
 screenshot = "hyprcap shot monitor:active --copy"
