@@ -16,7 +16,7 @@ OffsetMode=THUNAR_SBR_OFFSET_MODE_LEFT
 
 [ThunarSbrReplaceRenamer]
 CaseSensitive=FALSE
-Replacement=$1 -
-Pattern=^(\\d+)\\.
-Regexp=TRUE
+Replacement=ch10
+Pattern=Deals
+Regexp=FALSE
 
