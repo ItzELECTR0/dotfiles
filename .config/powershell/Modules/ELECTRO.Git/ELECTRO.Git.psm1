@@ -251,15 +251,15 @@ function Switch-Git-Origin {
 }
 
 function Start-Git-Pull {
-    git pull
+    git pull @args
 }
 
 function Start-Git-Push {
-    git push
+    git push @args
 }
 
 function Start-Git-Status {
-    git status
+    git status @args
 }
 
 function Start-Git-Checkout {

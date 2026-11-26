@@ -5,7 +5,7 @@ harness shows them prefixed, for example `mcp__wardian__screenshot` in Claude Co
 
 | Tool | CLI equivalent | Notes |
 | --- | --- | --- |
-| `start` | `start` | Returns the session name. `keep: true` lets it outlive the conversation. |
+| `start` | `start` | Returns the session name. `keep: true` lets it outlive the conversation. `desktop` picks sway (default), wayfire, niri, i3 or xfwm4. |
 | `stop` | `stop` | |
 | `sessions` | `ls` | Everyone's sessions, with who started them. |
 | `launch` | `run --wait` | Waits for the first window and returns a screenshot by default. |
@@ -19,7 +19,8 @@ harness shows them prefixed, for example `mcp__wardian__screenshot` in Claude Co
 | `apps`, `kill`, `logs` | `ps`, `kill`, `logs` | |
 | `audio` | `audio` | `action`: status, mute, unmute, record, level. |
 | `exec` | `exec` | Runs to completion; returns exit code, stdout and stderr. |
-| `sway` | `sway` | |
+| `wm` | `wm` | A batch of window-manager steps on sway and i3, optionally followed by a screenshot. |
+| `compositor` | `compositor` | `compositor` names the session's desktop. sway, i3 and wayfire take one string as written; niri takes `niri msg` arguments. |
 
 `session` may be omitted only while this conversation owns exactly one session. Parallel
 subagents share one MCP connection, so each must pass its own session name.
@@ -80,6 +81,28 @@ A click without x and y clicks where the pointer is. Unknown fields are rejected
 loudly instead of clicking the wrong thing. The whole batch is checked (keys, characters, window
 patterns) before anything runs, so a bad batch has no half-done effects.
 
+## Window manager steps
+
+On sway and i3 sessions `wm` takes a list of steps, run in order, stopping at the first failure.
+`window` is a pattern as in `windows` and defaults to the focused window (`focus` needs one).
+
+```json
+{"session": "demo", "screenshot": true, "actions": [
+  {"type": "workspace", "name": "2"},
+  {"type": "move_to_workspace", "workspace": "3", "window": "@myapp"},
+  {"type": "fullscreen", "state": "on", "window": "@myapp"},
+  {"type": "floating", "state": "toggle"},
+  {"type": "resize", "width": 800, "height": 600},
+  {"type": "move", "x": 100, "y": 50},
+  {"type": "layout", "mode": "tabbed"},
+  {"type": "focus", "window": "kitty"},
+  {"type": "close"},
+  {"type": "workspaces"}
+]}
+```
+
+Other desktops take `compositor` instead.
+
 ## Fast events
 
 `input` with `wait_change` then `capture` catches anything you trigger yourself, in one call and
@@ -102,7 +125,7 @@ only need to know which widgets exist and their state.
 - `launch` with `wait_for_window: false` for servers and CLI programs, then `wait` with
   `for: "log"` for their readiness line.
 - `exec` for one-off tools that must see the session: `wl-copy`, `wl-paste`, `grim` (captures the
-  session, never the desktop), `swaymsg`. Long-running tools such as `wf-recorder` belong in
+  session, never the desktop), `swaymsg` or `i3-msg` on those desktops. Long-running tools such as `wf-recorder` belong in
   `launch` instead, stopped with `kill` and `signal: "INT"`.
 - `audio` with `action: "level"` to prove an app makes sound without anyone hearing it.
 

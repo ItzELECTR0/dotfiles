@@ -3,8 +3,10 @@
 Start with `wardian doctor`. It lists every dependency and what is lost without it. `--live`
 also starts a throwaway session, screenshots it and stops it.
 
-Every session keeps logs: `wardian -s NAME logs COMPONENT` for `host`, `sway`, `dbus`, `a11y`,
-`xwayland`, `pipewire`, `wireplumber`, `pulse` and `bridge`, plus one per launched app.
+Every session keeps logs: `wardian -s NAME logs COMPONENT` for `host`, the desktop's own
+(`sway`, `wayfire`, `niri`, `i3`, `xfwm4`; nested desktops and X11 ones also have `sway` for the
+screen underneath), `dbus`, `a11y`, `xwayland`, `pipewire`, `wireplumber`, `pulse` and `bridge`,
+plus one per launched app.
 `wardian -s NAME status` shows warnings collected since start.
 
 ## Sessions
@@ -45,7 +47,19 @@ user if it happened.
 `--home fresh` or `--home DIR`.
 
 **"cannot open display" or X11 apps fail.** The session has no X11: started with `--no-x11`, or
-xwayland-satellite is missing (`status` shows a warning). Check `logs xwayland`.
+xwayland-satellite is missing (`status` shows a warning). Check `logs xwayland`. "Authorization
+required" means the app lost `XAUTHORITY`: run it with `run` or `exec`, which set it, rather than
+pointing it at the display by hand.
+
+**"the X desktop needs ..., which is not installed".** That desktop's packages are missing.
+`wardian doctor` lists every desktop and what it still needs; ask the user to install them.
+
+**niri: "does not report where its tiled windows are".** `--window` crops and window-relative
+input need a position. Float the window (`compositor niri action toggle-window-floating --id N`)
+or use full-screenshot coordinates.
+
+**`compositor` says the session runs something else.** Commands name the desktop on purpose.
+`status` shows which one the session runs; `wm` works the same on sway and i3.
 
 **A Wayland app picked X11 or the other way round.** Force X11 with `run --x11`. For Wayland,
 pass the toolkit's own switch (`--ozone-platform=wayland`, `QT_QPA_PLATFORM=wayland`,

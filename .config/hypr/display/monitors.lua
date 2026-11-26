@@ -24,7 +24,7 @@ hl.monitor({
     position = "-1080x-450",
     transform = 1,
     bitdepth = 8,
-    cm = "adobe",
+    cm = "srgb",
     supports_hdr = -1,
     supports_wide_color = -1,
     vrr = 0

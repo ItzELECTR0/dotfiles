@@ -61,6 +61,9 @@ wardian -s demo click --window 'title:Swing test' 100 80
 wrapper is installed and enabled; plan on screenshots and coordinates. Wardian input reaches X11
 windows like any other, so there is no need for `xdotool`.
 
+To test under a real X11 window manager instead, start the session with `--desktop i3` or
+`--desktop xfwm4`. Every app is then a plain X11 client and `@name` finds its windows.
+
 ## Terminals and TUIs (verified with kitty)
 
 A terminal window maps before its shell is ready, and keys typed into a blank terminal are lost.

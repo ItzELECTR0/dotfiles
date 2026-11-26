@@ -5,9 +5,9 @@ description: Private headless desktops for testing GUI apps by sight on Linux, w
 
 # Wardian
 
-`wardian` starts sessions: headless sway desktops that each have their own display, seat
-(pointer, keyboard, focus), clipboard, D-Bus session bus, X11 display, audio server and runtime
-directory. You launch apps inside one, look at it with screenshots, and drive it with synthetic
+`wardian` starts sessions: headless desktops (sway unless you pick another) that each have their
+own display, seat (pointer, keyboard, focus), clipboard, D-Bus session bus, X11 display, audio
+server and runtime directory. You launch apps inside one, look at it with screenshots, and drive it with synthetic
 input or by widget name. Nothing you do there can reach the user's desktop, and nothing the user
 does reaches you. A session starts in well under a second.
 
@@ -179,7 +179,7 @@ nothing is typed and the error names the character. Either start the session wit
 `--layout`, or paste: `wardian -s demo exec -- wl-copy 'text'`, then `key ctrl+v`.
 
 Clicking focuses the window under the pointer; moving the pointer does not. To focus without
-clicking: `wardian -s demo sway '[app_id="myapp"] focus'`.
+clicking: `wardian -s demo wm focus myapp` (sway and i3; see Desktops).
 
 Several steps in one call, sharing one connection:
 
@@ -197,7 +197,7 @@ EOF
 
 Each line is a normal command without `wardian` and `-s`; `#` starts a comment line. The script
 stops at the first failing line and names it. Allowed: input, `wait`, `shot`, `frames`, `rec`,
-`batch`, `windows`, `a11y`, `sway`, `run`, `kill`, `audio`, `ps`, `logs`, `status`. A script is one
+`batch`, `windows`, `a11y`, `wm`, `compositor`, `run`, `kill`, `audio`, `ps`, `logs`, `status`. A script is one
 request per line; `batch` sends a whole JSON list in one request, which is what you want when
 timing matters.
 
@@ -253,8 +253,9 @@ wardian -s demo exec -- wl-paste            # foreground command with the sessio
 
 If an app exits before opening a window, `run --wait` prints its exit status and last output.
 A default name that is taken gets a suffix (`myapp-2`); a `--name` that is taken is an error. A
-name is free again once its app exits. Session components have logs too: `host`, `sway`, `dbus`, `a11y`, `xwayland`, `pipewire`, `wireplumber`,
-`pulse`, `bridge`.
+name is free again once its app exits. Session components have logs too: `host`, the desktop's
+own (`sway`, `wayfire`, `niri`, `i3`, `xfwm4`), `dbus`, `a11y`, `xwayland`, `pipewire`,
+`wireplumber`, `pulse`, `bridge`.
 
 ## Audio
 
@@ -276,6 +277,55 @@ Unmuted, the session shows up in the user's mixer as one stream, `Wardian (NAME)
 Sessions are fully independent: separate displays, pointers, clipboards and buses. Give each
 agent or subagent its own session, named after what it is for (`login-test`, `settings-a`).
 `start` fails if the name is taken; pick another rather than reusing someone else's session.
+
+## Desktops
+
+Sessions run sway unless `start --desktop` picks another, for checking how an app behaves
+elsewhere. `wardian doctor` shows which ones this machine has.
+
+| Desktop | What |
+| --- | --- |
+| `sway` | Tiling Wayland compositor, the default and the lightest |
+| `wayfire` | Stacking Wayland compositor |
+| `niri` | Scrollable-tiling Wayland compositor |
+| `i3` | Tiling X11 window manager on a real X server |
+| `xfwm4` | Xfce's stacking X11 window manager on a real X server |
+
+On `i3` and `xfwm4` there is no Wayland at all: every app is a real X11 client, which is the
+accurate way to test X11 behaviour. `run --x11` on a Wayland desktop goes through a translation
+layer instead. X11 desktops have no `--scale`; set `GDK_SCALE` or `QT_SCALE_FACTOR` on the app for
+HiDPI. `xdotool` works there through `exec`.
+
+Window manager steps, on sway and i3 (`--window` defaults to the focused window):
+
+```bash
+wardian start wmtest --desktop i3
+wardian -s wmtest wm workspace 2                     # switch, creating it if needed
+wardian -s wmtest wm workspaces                      # list them
+wardian -s wmtest wm move-to-workspace 3 --window myapp
+wardian -s wmtest wm focus myapp
+wardian -s wmtest wm fullscreen on --window myapp    # on, off or toggle (default)
+wardian -s wmtest wm floating on
+wardian -s wmtest wm resize 800 600                  # session pixels
+wardian -s wmtest wm move 100 50                     # floating windows
+wardian -s wmtest wm layout tabbed                   # splith, splitv, tabbed, stacking
+wardian -s wmtest wm close --window myapp
+```
+
+Anything else goes to the desktop in its own language. You name the desktop, so a command
+written for one never reaches another:
+
+```bash
+wardian -s demo compositor sway '[app_id="myapp"] focus'   # sway or i3 command
+wardian -s demo compositor wayfire window-rules/list-views # IPC method, then optional JSON
+wardian -s demo compositor niri action focus-column-right  # arguments of `niri msg`
+wardian -s demo compositor niri -- --json windows          # `--` before flags of its own
+```
+
+xfwm4 has no command interface; use `exec -- xdotool ...`. niri does not report where tiled
+windows are, so `--window` crops and window-relative input fail on them with a hint: float the
+window first (`compositor niri action toggle-window-floating --id N`) or use screen coordinates.
+niri also uses only the first keyboard layout.
 
 ## What is isolated and what is not
 
@@ -299,6 +349,7 @@ wardian start NAME --refresh 144 --record      # faster frame clock; rolling rec
 wardian start NAME --no-x11 --audio off        # minimal
 wardian start NAME --idle 0 --keep             # never time out; keep files after stop
 wardian start NAME --layout de                 # keyboard layout for type and key
+wardian start NAME --desktop xfwm4             # another desktop, see Desktops
 wardian -s NAME status                         # everything about one session
 ```
 

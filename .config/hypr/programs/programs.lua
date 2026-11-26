@@ -18,6 +18,7 @@ nocTailscale      = noctalia .. " panel-toggle davemhammer/tailscale:manager"
 spsh = "snipshot"
 spshBg = spsh .. " --daemon"
 snipshot = spsh .. " snip"
+screenshot = spsh .. " snip --fullscreen focused"
 
 function discord()
     local variants = {
@@ -59,6 +60,7 @@ function discord()
 end
 
 -- Set programs --
+emoji = "glyphpop"
 music = "feishin"
 terminal = "kitty"
 terminal_float = "kitty --class kitty-floating"
@@ -74,4 +76,3 @@ sysinfo = "hyprsysteminfo"
 
 -- Set commands --
 menu = nocLauncher
-screenshot = "hyprcap shot monitor:active --copy"

@@ -1,3 +1,49 @@
+function Attempt-ElevateLastCommand {
+    if (-not $env:SU) {
+        Write-Error "Neither `doas` nor `sudo` is available."
+        return
+    }
+
+    $lastCommand = (Get-History -Count 1).CommandLine
+
+    $tokens = $null
+    $errors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseInput(
+        $lastCommand,
+        [ref]$tokens,
+        [ref]$errors
+    )
+
+    if ($errors.Count -gt 0 -or
+        $ast.EndBlock.Statements.Count -ne 1 -or
+        $ast.EndBlock.Statements[0] -isnot [System.Management.Automation.Language.PipelineAst]) {
+        Write-Error "Cannot safely elevate this command."
+        return
+    }
+
+    $command = $ast.EndBlock.Statements[0].PipelineElements[0]
+
+    if ($command -isnot [System.Management.Automation.Language.CommandAst] -or
+        $command.InvocationOperator -ne [System.Management.Automation.Language.TokenKind]::Unknown) {
+        Write-Error "Only simple commands can be elevated."
+        return
+    }
+
+    $exe = $command.GetCommandName()
+    $args = @(
+        $command.CommandElements | Select-Object -Skip 1 | ForEach-Object {
+            $_.Extent.Text
+        }
+    )
+
+    if (-not $exe -or $args.Count -ne ($command.CommandElements.Count - 1)) {
+        Write-Error "Cannot safely parse command arguments."
+        return
+    }
+
+    & $env:SU -- $exe @args
+}
+
 function Show-Clients {
     hyprctl clients
 }
@@ -612,12 +658,57 @@ function Update-ElectricAUR {
 
     Push-Location $RepoPath
     try {
+        # Generate missing .SRCINFO files
+        $pkgbuildRoot = Join-Path $RepoPath "PKGBUILDs"
+
+        if (Test-Path $pkgbuildRoot) {
+            $pkgbuildDirs = Get-ChildItem $pkgbuildRoot -Directory
+
+            foreach ($dir in $pkgbuildDirs) {
+                $pkgbuild = Join-Path $dir.FullName "PKGBUILD"
+                $srcinfo = Join-Path $dir.FullName ".SRCINFO"
+
+                if (-not (Test-Path $pkgbuild)) {
+                    continue
+                }
+
+                if (Test-Path $srcinfo) {
+                    continue
+                }
+
+                Write-Host "Generating .SRCINFO for $($dir.Name)..."
+
+                Push-Location $dir.FullName
+                try {
+                    $generated = makepkg --printsrcinfo
+
+                    if ($LASTEXITCODE -ne 0) {
+                        throw "makepkg failed for $($dir.Name) (exit $LASTEXITCODE)"
+                    }
+
+                    if (-not $generated) {
+                        throw "makepkg produced empty .SRCINFO for $($dir.Name)"
+                    }
+
+                    $generated | Set-Content -Path ".SRCINFO" -Encoding utf8NoBOM
+
+                    Write-Host "  Generated .SRCINFO"
+                }
+                finally {
+                    Pop-Location
+                }
+            }
+        }
+        else {
+            Write-Warning "PKGBUILDs directory not found."
+        }
+
+        # Update pacman repository database
         $repoDb = "$RepoName.db.tar.gz"
 
         $packages = @(Get-ChildItem -File | Where-Object Name -match '\.pkg\.tar(\.\w+)?$')
 
         if (Test-Path $repoDb) {
-            # bsdtar globs member names by default; GNU tar needs --wildcards.
             $dbEntries = @(bsdtar -xOf $repoDb '*/desc' |
                 Select-String '^%NAME%$' -Context 0,1 |
                 ForEach-Object { $_.Context.PostContext[0].Trim() })
@@ -633,7 +724,9 @@ function Update-ElectricAUR {
             if ($stale.Count -gt 0) {
                 Write-Host "Removing stale entries: $($stale -join ', ')"
                 repo-remove $repoDb @stale
-                if ($LASTEXITCODE -ne 0) { throw "repo-remove failed (exit $LASTEXITCODE)" }
+                if ($LASTEXITCODE -ne 0) {
+                    throw "repo-remove failed (exit $LASTEXITCODE)"
+                }
             }
         }
 
@@ -644,7 +737,10 @@ function Update-ElectricAUR {
 
         Write-Host "Adding/updating packages..."
         repo-add $repoDb @($packages.Name)
-        if ($LASTEXITCODE -ne 0) { throw "repo-add failed (exit $LASTEXITCODE)" }
+
+        if ($LASTEXITCODE -ne 0) {
+            throw "repo-add failed (exit $LASTEXITCODE)"
+        }
 
         Write-Host "Repository updated: $repoDb"
     }
@@ -659,23 +755,56 @@ function Update-Flatpak {
 }
 
 function Update-DKMS {
-    foreach ($kernel in (Get-ChildItem /lib/modules/).Name) {
+    foreach ($kernel in (Get-ChildItem -Directory /lib/modules/).Name) {
+        $moduleDir = "/usr/lib/modules/$kernel"
+
+        # Skip kernels that don't have headers installed.
+        $hasHeaders = (
+            (Test-Path "$moduleDir/build" -PathType Container) -or
+            (Test-Path "$moduleDir/source" -PathType Container)
+        )
+
+        if (-not $hasHeaders) {
+            Write-Host "=== Skipping DKMS for: $kernel (no kernel headers) ==="
+            continue
+        }
+
+        $status = dkms status -k $kernel
+
+        if ($LASTEXITCODE -ne 0) {
+            throw "Failed to check DKMS status for kernel: $kernel"
+        }
+
+        $pending = @($status | Where-Object { $_ -match ':\s*(added|built)\s*$' })
+
+        if ($pending.Count -eq 0) {
+            continue
+        }
+
         Write-Host "=== Building DKMS for: $kernel ==="
         doas dkms autoinstall -k $kernel
+
+        if ($LASTEXITCODE -ne 0) {
+            throw "DKMS failed for kernel: $kernel"
+        }
     }
 }
 
 function Update-System {
     Update-DKMS
-    doas mkinitcpio -P
-    doas grub-mkconfig -o /boot/grub/grub.cfg
+    Write-Host "=== Updating initramfs and Limine entries ==="
+    doas limine-mkinitcpio
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Limine update failed!"
+    }
 }
 
 function Upgrade-System {
+    Write-Host "=== Updating system packages ==="
     paru -Syyu --noconfirm
     Update-DKMS
-    doas mkinitcpio -P
-    doas grub-mkconfig -o /boot/grub/grub.cfg
+    Update-System
 }
 
 Export-ModuleMember -Function *

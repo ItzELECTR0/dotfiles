@@ -60,7 +60,18 @@ if ($env:TERM -and -not $env:DISPLAY -and -not $env:WAYLAND_DISPLAY) {
     if ($prettyName) { $env:show_distro = $prettyName }
 }
 
-# Check for root/doas privileges
+# Define elevation mechanism
+if (Get-Command doas -ErrorAction SilentlyContinue) {
+    $env:SU = "doas"
+}
+elseif (Get-Command sudo -ErrorAction SilentlyContinue) {
+    $env:SU = "sudo"
+}
+else {
+    $env:SU = $null
+}
+
+# Check for root privileges
 $adminAccess = $false
 try { $adminAccess = (id -u) -eq 0 } catch { $adminAccess = $false }
 $username = $env:USER
@@ -132,6 +143,7 @@ Set-Alias c Clear-Host
 Set-Alias rm Start-Removing
 
 # EDITOR SHORTCUTS
+Set-Alias again Attempt-ElevateLastCommand
 Set-Alias code codium
 Set-Alias opd Start-OpenCode
 Set-Alias cc Start-Claude
@@ -187,6 +199,7 @@ Set-Alias updeur Update-ElectricAUR
 Set-Alias updflat Update-Flatpak
 Set-Alias updsys Upgrade-System
 Set-Alias updstub Update-EFIstub
+Set-Alias millegrate Start-MillenniumMigrate
 
 # MEDIA
 Set-Alias mediactl Start-MediaManagement

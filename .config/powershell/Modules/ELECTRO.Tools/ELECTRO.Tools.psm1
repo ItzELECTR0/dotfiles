@@ -193,4 +193,8 @@ function Install-ADB {
     adb install --bypass-low-target-sdk-block $apk
 }
 
+function Start-MillenniumMigrate {
+    ~/.dotfiles/scripts/millennium-migrate.ps1 @args
+}
+
 Export-ModuleMember -Function *

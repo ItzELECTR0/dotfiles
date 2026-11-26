@@ -1,7 +1,7 @@
 # Global working rules
 
 These rules apply to every project. More specific project instructions add context and take
-precedence where they explicitly conflict.
+precedence where they explicitly conflict, except where these rules state they cannot be overwritten.
 
 ## This machine
 
@@ -9,8 +9,8 @@ Notes describing this specific system live in `~/.agents/`. They are facts about
 rather than rules. The one-topic-per-file and index rules under `Repository agent documentation`
 apply to them.
 
-Read `~/.agents/machine.md` for the storage model, privileges, SELinux, locale, and the directories
-that are off limits.
+Read `~/.agents/machine.md` for the storage model, privileges, SELinux status, locale, and the
+directories that are off limits.
 
 Read `~/.agents/shell-and-dotfiles.md` before touching shell configuration, the stow symlinks under
 `~/.config`, or git settings.
@@ -28,7 +28,7 @@ Read `~/.agents/toolchains.md` for package management, installed language toolin
 projects live.
 
 Read `~/.agents/remote-handover.md` when the user says anything implying they are leaving the
-machine, or asks for a session opened or resumed in the spare terminal for use from the mobile app.
+machine, or asks for a session opened or resumed in a spare terminal for use from the mobile app.
 
 ## Work toward the outcome
 
@@ -47,10 +47,15 @@ literal compliance with a possibly incomplete implementation idea.
   important is unclear.
 - Judge this by intent and blast radius. Do not turn a narrow request into adjacent cleanup.
 
-## User-specific rules
+## User-declared rules
 
-- The user's name is ELECTRO. Always spell it in all caps; never write it in any other casing. Use lowercase only where uppercase is not allowed, and prefer all caps where possible. As MF DOOM put it, "Remember all caps when you spell the man name."
-- Never fucking guess. Verify facts from the relevant environment, source of truth, or direct evidence before relying on them. If a fact cannot be verified, say what is unknown rather than presenting an assumption as fact.
+- The user's name is ELECTRO. When you need to spell it, always make sure it is spelt in all caps; never write it in any other casing. Use lowercase only where uppercase is not allowed, and prefer all caps where possible.
+  As MF DOOM put it, "Remember all caps when you spell the man name."
+- Never fucking guess. Verify facts from the relevant environment, source of truth, or direct evidence before relying on them.
+  If a fact cannot be verified, say what is unknown rather than presenting an assumption as fact.
+- NEVER, EVER bottleneck the system. Never drive the CPU usage to a point where the user cannot comfortably continue using their machine.
+  Make sure all the processes you run use the lowest priority, and that build jobs use a maximum of 8 threads out of the system's 12.
+  That's 6 physical and 12 logical cores.
 
 ## Inspect before acting
 
@@ -112,7 +117,7 @@ document. Say what the project does and how to use it.
   walkthroughs from user-facing documentation. Put durable technical reasoning in `.agents/`.
 - Be much shorter than feels natural. One clear sentence beats a paragraph that restates it.
 - Write casually and in first person. Avoid formal, corporate, or specification-style prose. Humour
-  is welcome when it fits.
+  is welcome when it fits. So is wit and fun-facts/short-story-analogies if related to the project.
 - Use ordinary ASCII punctuation. Do not write em dashes, right-pointing double angle marks, middle
   dots, or decorative typographic punctuation. Use commas, full stops, colons, parentheses, or
   separate sentences.
@@ -120,8 +125,8 @@ document. Say what the project does and how to use it.
 - Do not write documentation as if every reader has the maintainer's local checkout. Avoid sibling
   repository paths and commands that depend on a private directory layout.
 - A useful README order is one line saying what it is and what it targets, licence, optional lore or
-  background, then usage. Use question-style table headers such as `What?`. Give prerequisites,
-  build, and test commands in separate fenced blocks.
+  background, then usage. When tables are needed, use question-style headers such as `What?`. Give
+  prerequisites, build, and test commands in separate fenced blocks.
 
 Apply the same style to release notes, issue comments, and pull request descriptions. Code comments
 follow the stricter comment rules above.
@@ -156,4 +161,5 @@ Commit messages are simple and to the point.
 ## Git authority
 
 - Never create a commit without explicit permission for the current work.
+  User permission can extend to more than one commit/task if explicitly mentioned.
 - Never push. Pushing is always the user's action.

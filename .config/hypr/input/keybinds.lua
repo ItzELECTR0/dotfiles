@@ -106,7 +106,7 @@ hl.bind(MOD .. " + SHIFT + B", hl.dsp.exec_cmd(privateBrowser))
 hl.bind(MOD .. " + Super_L", hl.dsp.exec_cmd(menu), {release = true})
 hl.bind(MOD .. " + SPACE", hl.dsp.exec_cmd(nocControlCenter))
 hl.bind(MOD .. " + comma", hl.dsp.exec_cmd(nocSettings))
-hl.bind(MOD .. " + period", hl.dsp.exec_cmd("glyphpop"))
+hl.bind(MOD .. " + period", hl.dsp.exec_cmd(emoji))
 hl.bind(MOD .. " + RETURN", hl.dsp.exec_cmd(terminal))
 hl.bind(MOD .. " + SHIFT + RETURN", hl.dsp.exec_cmd(terminal_float))
 hl.bind("CTRL + SHIFT + ESCAPE", hl.dsp.exec_cmd(sysmon))
@@ -130,10 +130,10 @@ hl.bind(MOD .. " + SHIFT + L", hl.dsp.exec_cmd(nocLock))
 hl.bind("ALT + Tab", hl.dsp.exec_cmd(nocWindowSwitcher))
 
 -- Monitor Control --
-hl.bind("CTRL + F1", function() toggle_brightness(2, {0, 80}) end)
-hl.bind("CTRL + F2", function() toggle_power(2) end)
-hl.bind("CTRL + F3", function() toggle_brightness(1, {0, 50, 100}) end)
-hl.bind("CTRL + F4", function() toggle_power(1) end)
+hl.bind("CTRL + F1", hl.dsp.exec_cmd("shineshift set HDMI-A-1 0,80"))
+hl.bind("CTRL + F2", hl.dsp.exec_cmd("shineshift power HDMI-A-1 on,off"))
+hl.bind("CTRL + F3", hl.dsp.exec_cmd("shineshift set DP-1 0,50,100"))
+hl.bind("CTRL + F4", hl.dsp.exec_cmd("shineshift power DP-1 on,standby"))
 
 -- Workspace Control
 hl.bind(MOD .. " + mouse_down", hl.dsp.focus({ workspace = "m+1" }))

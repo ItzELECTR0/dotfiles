@@ -332,7 +332,7 @@ function Switch-AudioTracks-Batch {
 }
 
 function Start-MediaManagement {
-    bash -c "$HOME/.dotfiles/scripts/mediactl.sh"
+    & bash "$HOME/.dotfiles/scripts/mediactl.sh" @args
 }
 
 function Start-YTDLP-Video {

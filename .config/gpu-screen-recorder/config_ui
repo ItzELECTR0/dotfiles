@@ -88,7 +88,7 @@
     "name_after_captured_application": "no",
     "name_video_file_after_game": false,
     "only_start_replay_if_power_supply_connected": false,
-    "organize_into_folders": "no",
+    "organize_into_folders": "yes_only_games",
     "record_options": {
       "advanced_view": true,
       "audio_codec": "opus",
@@ -103,7 +103,7 @@
         {
           "application_audio_invert": false,
           "audio_inputs": [
-            "device:alsa_input.usb-HP__Inc_HyperX_QuadCast_S-00.analog-stereo"
+            "device:default_input"
           ],
           "name": "Microphone"
         }
@@ -116,7 +116,7 @@
       "framerate_mode": "cfr",
       "low_power_mode": false,
       "overclock": false,
-      "pixel_format": "yuv420",
+      "pixel_format": "yuv444",
       "record_area_height": 1080,
       "record_area_option": "DP-1",
       "record_area_width": 1920,
