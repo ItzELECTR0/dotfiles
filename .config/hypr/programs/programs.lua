@@ -73,6 +73,7 @@ mail = "thunderbird"
 notes = "obsidian"
 sysmon = "cosmic-monitor"
 sysinfo = "hyprsysteminfo"
+wallpaperengine = "linux-wallpaperengine-gui --native-wayland --minimized"
 
 -- Set commands --
 menu = nocLauncher

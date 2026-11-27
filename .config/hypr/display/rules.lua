@@ -72,6 +72,7 @@ hl.window_rule({match = {class = "blueman-manager|io.github.kaii_lb.Overskride",
 hl.window_rule({match = {class = "org.pulseaudio.pavucontrol", title = "Volume Control"}, size = "600 800", float = true, center = true})
 hl.window_rule({match = {class = "Bitwarden"}, size = "900 850", float = true, center = true})
 hl.window_rule({match = {class = "steam", title = "negative:[Ss]team"}, float = true})
+hl.window_rule({match = {class = "linux-wallpaperengine-gui", title = "Linux Wallpaper Engine GUI"}, size = "1600 1000", float = true, center = true})
 hl.window_rule({match = {class = "org.qbittorrent.qBittorrent", title = "negative:^qBittorrent Enhanced Edition v[\\d.]+$"}, float = true})
 hl.window_rule({match = {class = "org.gnome.FileRoller"}, float = true})
 hl.window_rule({match = {class = "org.gnome.DiskUtility"}, float = true})

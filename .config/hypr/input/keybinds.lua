@@ -5,42 +5,7 @@ MOD = "SUPER"
 local function forceKillActive()
     local w = hl.get_active_window()
     if w ~= nil then
-        os.execute("kill -9 " .. w.pid)
-    end
-end
-
-local function toggle_brightness(display, values)
-    local handle = io.popen("ddcutil getvcp 10 --display " .. display)
-    local output = handle:read("*a")
-    handle:close()
-
-    local current = tonumber(output:match("current value%s*=%s*(%d+)"))
-
-    if current ~= nil then
-        for i, v in ipairs(values) do
-            if v == current then
-                local next_val = values[i + 1] or values[1]
-                os.execute("ddcutil setvcp 10 " .. next_val .. " --display " .. display)
-                return
-            end
-        end
-    end
-
-    os.execute("ddcutil setvcp 10 " .. values[1] .. " --display " .. display)
-end
-
-local function toggle_power(display)
-    local state_file = "/tmp/monitor_" .. display .. "_power_state"
-    local power_off_code = (display == 2) and "0x04" or "0x02"
-
-    local f = io.open(state_file, "r")
-    if f then
-        f:close()
-        os.execute("ddcutil setvcp d6 0x01 --display " .. display .. " --sleep-multiplier 0.1")
-        os.remove(state_file)
-    else
-        os.execute("ddcutil setvcp d6 " .. power_off_code .. " --display " .. display .. " --sleep-multiplier 0.1")
-        io.open(state_file, "w"):close()
+        hl.exec_cmd("kill -9 " .. w.pid)
     end
 end
 
@@ -52,7 +17,7 @@ local function is_running(name)
 end
 
 local function wallpaper_running()
-    return is_running("linux-wallpaperengine")
+    return is_running("linux-wallpaperengine-gui")
 end
 
 local function shell_running()
@@ -60,20 +25,20 @@ local function shell_running()
 end
 
 local function start_WE()
-    os.execute("linux-wallpaperengine --silent --screen-root DP-1 --bg 2638946149 &")
-    os.execute("linux-wallpaperengine --silent --disable-mouse --disable-parallax --set-property timeofday=3 --screen-root HDMI-A-1 --bg 2504353624 &")
+    hl.exec_cmd(wallpaperengine)
 end
 
 local function stop_WE()
-    os.execute("killall -9 linux-wallpaperengine")
+    hl.exec_cmd("killall -9 linux-wallpaperengine-gui")
+    hl.exec_cmd("killall -9 linux-wallpaperengine")
 end
 
 local function start_QS()
-    os.execute(noctaliaBin .. " &")
+    hl.exec_cmd(noctaliaBin .. " &")
 end
 
 local function stop_QS()
-    os.execute("killall -9 " .. noctaliaBin)
+    hl.exec_cmd("killall -9 " .. noctaliaBin)
 end
 
 -- App Control --
