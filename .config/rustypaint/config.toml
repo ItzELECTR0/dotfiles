@@ -1,0 +1,43 @@
+theme = "dark"
+accent = "rusty"
+language = "en-GB"
+acrylic = true
+decorations = false
+confirm_discard = true
+rotation_dial = true
+pixel_grid = false
+auto_pixel_grid = false
+open_in = "tab"
+custom_colours = [
+    [
+    51,
+    51,
+    51,
+    255,
+],
+    [
+    128,
+    128,
+    128,
+    255,
+],
+    [
+    196,
+    196,
+    196,
+    255,
+],
+    [
+    35,
+    165,
+    90,
+    255,
+],
+]
+cutout_object = true
+
+[new_canvas]
+fixed = [
+    1920,
+    1080,
+]

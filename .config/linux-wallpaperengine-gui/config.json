@@ -1,0 +1,97 @@
+{
+  "FPS": 170,
+  "SILENCE": true,
+  "noAutomute": false,
+  "noAudioProcessing": false,
+  "noFullscreenPause": false,
+  "disableParticles": true,
+  "dumpStructure": false,
+  "scaling": "default",
+  "clamping": "clamp",
+  "layer": "bottom",
+  "playlist": "",
+  "transition": "circular",
+  "transitionDuration": 5,
+  "transitionMode": "continue",
+  "volume": 100,
+  "disableMouse": true,
+  "disableParallax": true,
+  "fullscreenPauseOnlyActive": true,
+  "fullscreenPauseIgnoreAppIds": [
+    "feishin",
+    "discord",
+    "discord-ptb",
+    "discord-canary",
+    "zen-twilight",
+    "linux-wallpaperengine-gui"
+  ],
+  "wallpaperProperties": {
+    "2504353624": {
+      "mouseinfluence": "0",
+      "timeofday": "3"
+    }
+  },
+  "customArgsEnabled": false,
+  "screenshotDelay": 5,
+  "screens": [
+    {
+      "name": "DP-1",
+      "wallpaper": "2638946149",
+      "playlist": ""
+    },
+    {
+      "name": "HDMI-A-1",
+      "wallpaper": "2504353624",
+      "playlist": ""
+    }
+  ],
+  "nativeWayland": true,
+  "autostart": false,
+  "dynamicUiTheme": false,
+  "dynamicSidebarTheme": false,
+  "transparentUi": true,
+  "uiTransparency": 85,
+  "steamPaths": [
+    ".local/share/Steam",
+    ".var/app/com.valvesoftware.Steam/.local/share/Steam",
+    ".steam/steam",
+    ".steam/root"
+  ],
+  "enableScrollMask": true,
+  "hookEnabled": false,
+  "hideTrayLabel": true,
+  "language": "en",
+  "enableGridWarpAnimation": true,
+  "performanceMode": true,
+  "doubleClickApply": false,
+  "installedFilters": {
+    "categorytags": {},
+    "descending": true,
+    "ratingtags": {
+      "Everyone": true
+    },
+    "resolutiontags": {},
+    "sort": "priority",
+    "sourcetags": {},
+    "tags": {},
+    "type": "",
+    "typetags": {},
+    "utilitytags": {}
+  },
+  "workshopFilters": {
+    "categorytags": {},
+    "descending": true,
+    "ratingtags": {
+      "Everyone": true,
+      "Mature": false,
+      "Questionable": false
+    },
+    "resolutiontags": {},
+    "sort": "priority",
+    "sourcetags": {},
+    "tags": {},
+    "type": "",
+    "typetags": {},
+    "utilitytags": {}
+  }
+}
