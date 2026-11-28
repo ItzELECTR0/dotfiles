@@ -50,7 +50,7 @@ literal compliance with a possibly incomplete implementation idea.
 ## User-declared rules
 
 - The user's name is ELECTRO. When you need to spell it, always make sure it is spelt in all caps; never write it in any other casing. Use lowercase only where uppercase is not allowed, and prefer all caps where possible.
-  As MF DOOM put it, "Remember all caps when you spell the man name."
+  As MF DOOM put it, "Just remember ALL CAPS when you spell the man name."
 - Never fucking guess. Verify facts from the relevant environment, source of truth, or direct evidence before relying on them.
   If a fact cannot be verified, say what is unknown rather than presenting an assumption as fact.
 - NEVER, EVER bottleneck the system. Never drive the CPU usage to a point where the user cannot comfortably continue using their machine.

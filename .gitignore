@@ -5,6 +5,7 @@ urls.json
 .config/**/History.xml
 .config/**/instance.json
 .config/**/telemetry.json
+.config/rustypaint/recovery
 .ccache/*
 !.ccache/ccache.conf
 scripts/vm/

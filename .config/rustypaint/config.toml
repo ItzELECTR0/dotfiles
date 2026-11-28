@@ -1,4 +1,4 @@
-theme = "dark"
+theme = "auto"
 accent = "rusty"
 language = "en-GB"
 acrylic = true
@@ -31,6 +31,12 @@ custom_colours = [
     35,
     165,
     90,
+    255,
+],
+    [
+    103,
+    103,
+    103,
     255,
 ],
 ]
