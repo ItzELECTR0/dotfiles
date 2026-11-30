@@ -1,23 +1,9 @@
-# ─── Bar widgets ──────────────────────────────────────────────────────────
-# Migrated from v4 settings.json: "bar.widgets"
-#
-# v4 "displayMode": "onhover" (icon always, label on hover) has no v5
-# equivalent — v5 labels are a plain on/off. Every onhover widget below uses
-# show_label = false (icon only), which is the closer of the two. Flip to true
-# on any widget where you'd rather always see the value.
-
-# ─── start (v4 "left") ────────────────────────────────────────────────────
-
-# v4 Clock. Qt format tokens became strftime:
-#   HH:mm:ss | dddd | MMM dd  ->  %H:%M:%S | %A | %b %d
 [widget.clock]
 type = "clock"
 format = "%H:%M:%S | %A | %b %d"
 vertical_format = "%H %M - %d %m"
 tooltip_format = "%Y-%m-%d"
 
-# v4 ActiveWindow: showIcon = false + showText = true -> "text_only",
-# scrollingMode = "hover" -> "on_hover", hideMode = "hidden" -> no empty label
 [widget.active_window]
 type = "active_window"
 display = "text_only"
@@ -27,13 +13,9 @@ min_length = 80
 icon_size = 14
 show_empty_label = false
 
-# ─── center ───────────────────────────────────────────────────────────────
-
-# v4 Workspace
 [widget.workspaces]
 type = "workspaces"
 style = "regular"
-# v4 labelMode = "name", characterCount = 2
 display = "label_source"
 max_label_chars = 2
 # v4 pillSize
@@ -42,28 +24,18 @@ focused_color = "primary"
 occupied_color = "secondary"
 empty_color = "secondary"
 urgent_color = "error"
-# v4 hideUnoccupied / showLabelsOnlyWhenOccupied / followFocusedScreen
 hide_when_empty = false
 labels_only_when_occupied = false
 focused_output_only = false
-# v4 fontWeight = "bold"
 font_weight = 700
 
-# ─── end (v4 "right") ─────────────────────────────────────────────────────
-
-# v4 plugin:privacy-indicator — this is a built-in widget in v5.
-# (activeColor "primary", inactiveColor "none" -> v5 default "outline")
-# Values come from plugins/privacy-indicator/settings.json (the live settings),
-# NOT the manifest's defaultSettings.
 [widget.privacy]
 type = "privacy"
-# v4 hideInactive = true — only show an icon while that device is in use.
 hide_inactive = true
-# v4 iconSpacing = 2
 icon_spacing = 2
 active_color = "primary"
-inactive_color = "outline"
-# v4 removeMargins = true has no v5 equivalent.
+inactive_color = "outline_variant"
+remove_margins = true
 
 [widget.network]
 type = "network"
@@ -74,7 +46,6 @@ type = "bluetooth"
 show_label = false
 hide_when_no_connected_device = false
 
-# v4 Tray: drawerEnabled -> drawer, blacklist -> hidden
 [widget.tray]
 type = "tray"
 drawer = true
@@ -92,7 +63,6 @@ pinned = [
 type = "brightness"
 show_label = false
 
-# v4 Battery: displayMode "graphic-clean" = graphic body, no percentage text
 [widget.battery]
 type = "battery"
 display_mode = "graphic"
@@ -108,41 +78,33 @@ device = "output"
 show_label = false
 mute_color = "error"
 
-# v4 Volume middleClickCommand
 [widget.volume.actions]
 middle = "exec pwvucontrol || pavucontrol"
 
 [widget.keyboard_layout]
 type = "keyboard_layout"
-# renamed from show_icon in v5.0.0
 show_glyph = true
 show_label = false
 display = "short"
 hide_when_single_layout = false
 
-# v4 NotificationHistory: hideWhenZero
 [widget.notifications]
 type = "notifications"
 hide_when_no_unread = true
 
-# v4 ControlCenter: customIconPath + enableColorization + colorizeSystemIcon
 [widget.control-center]
 type = "control-center"
 custom_image = "/home/ELECTRO/Desktop/Stuff/ELECTRO/PFP/V10/PFP-V10_nobg.png"
 custom_image_colorize = true
 icon_color = "primary"
 
-# v4 SessionMenu
 [widget.session]
 type = "session"
 glyph = "shutdown"
 icon_color = "primary"
 
-# ─── Plugin widgets ───────────────────────────────────────────────────────
-# v4 plugin:tailscale (bar end) is now davemhammer/tailscale:status, placed in
-# the bar's "end" list in 30-bar.toml. Its settings live in 60-desktop.toml.
 
-# ─── Not migrated ─────────────────────────────────────────────────────────
+# Not migrated:
 # v4 plugin:obs-control (bar center) still has no v5 counterpart — neither
 # catalog has an OBS Studio plugin. The nearest official option is
 # noctalia/screen_recorder, but it drives gpu-screen-recorder directly instead

@@ -51,7 +51,7 @@ widget_spacing = 6
 
 # v4 bar.showCapsule / capsuleOpacity / capsuleColorKey ("none" -> default fill)
 capsule = true
-capsule_fill = "surface_variant"
+capsule_fill = "surface_container"
 capsule_opacity = 0.8
 capsule_padding = 6
 hover_highlight = true
