@@ -30,6 +30,7 @@ historyUnreadBarBorder: #08080800; // Unread messages banner border
 botKbBg: #1f1f1f; // Inline bot keyboard button background
 botKbDownBg: #2e211e; // Inline bot keyboard button pressed
 msgBotKbIconFg: #707880; // Inline bot keyboard button icon
+msgInBgSelected: #292929;
 msgOutBg: #2e211e;
 msgOutBgSelected: #292929;
 msgOutServiceFg: #e8e8e8;
@@ -161,6 +162,3 @@ contactsStatusFgOnline: #ff8c21; // Online contact status
 
 photoCropFadeBg: #141414cc; // Photo crop fade background
 photoCropPointFg: #ff8c21; // Photo crop points
-
-chat_inBubbleSelected: #313244; // inbox selected chat background
-chat_outBubbleSelected: #313244; // outbox selected chat background
