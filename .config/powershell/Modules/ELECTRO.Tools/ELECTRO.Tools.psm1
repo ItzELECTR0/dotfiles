@@ -58,7 +58,7 @@ function Install-Icon {
         New-Item -ItemType Directory -Path $iconBaseDir -Force | Out-Null
     }
 
-    # ── Find next collision-free iteration number ────────────────────────────
+    # Find next collision-free iteration number
     $iteration = 0
     do {
         $collision = $false
@@ -75,7 +75,7 @@ function Install-Icon {
         if ($collision) { $iteration++ }
     } while ($collision)
 
-    # ── EXE → extract embedded ICO, then process as ICO ─────────────────────
+    # EXE -> extract embedded ICO, then process as ICO
     $tempIco = $null
     if ($extension -eq '.exe') {
         $tempIco = Join-Path $tmpDir "$baseName.$iteration.ico"
@@ -89,7 +89,7 @@ function Install-Icon {
         $SourcePath = $tempIco
     }
 
-    # ── ICO → split frames and place those that match standard sizes ─────────
+    # ICO -> split frames and place those that match standard sizes
     if ($extension -eq '.ico') {
         Write-Host "Processing ICO: $SourcePath"
         $framePrefix = Join-Path $tmpDir "$baseName.$iteration"
@@ -97,7 +97,7 @@ function Install-Icon {
 
         $frames = @(Get-ChildItem $tmpDir -Filter "$baseName.$iteration-*.png")
 
-        # Fall back for single-frame ICOs (ImageMagick omits the index suffix)
+        # Fall back for single-frame ICOs
         if ($frames.Count -eq 0) {
             $singlePng = "${framePrefix}-0.png"
             magick "$SourcePath" "$singlePng" 2>$null
@@ -133,7 +133,7 @@ function Install-Icon {
         return
     }
 
-    # ── SVG → copy to scalable/apps and rasterize all sizes ─────────────────
+    # SVG -> copy to scalable/apps and rasterize all sizes
     if ($vectorExtensions -contains $extension) {
         $scalableDir = Join-Path $iconBaseDir "scalable/apps"
         if (-not (Test-Path $scalableDir)) {

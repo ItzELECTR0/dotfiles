@@ -88,4 +88,19 @@ function Start-ELTS {
     }
 }
 
+function Start-Dotfiles {
+    param (
+        [switch]$Open, [switch]$o
+    )
+
+    $doOpen = $Open -or $o
+
+    Set-Location "$HOME/.dotfiles"
+    Start-CustomClear
+    Write-LogOutput "Welcome to the .files repository!"
+    Write-Host "Here's what's changed:`n"; git status; Write-Host ""
+
+    if ($doOpen)   { code . }
+}
+
 Export-ModuleMember -Function *

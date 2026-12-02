@@ -7,6 +7,7 @@ color_scheme = "dark"
 grid_icon_size = 64
 list_icon_size = 28
 remember_folder_views = true
+show_hidden = false
 single_click_location_edit = true
 single_window = true
 view_mode = "grid"

@@ -175,6 +175,7 @@ Set-Alias monitors Show-Monitors
 Set-Alias devices Show-Devices
 
 # DEVELOPMENT
+Set-Alias dots Start-Dotfiles
 Set-Alias elts Start-ELTS
 Set-Alias twaos Start-TWAOS
 Set-Alias rspt Start-RustyPaint
