@@ -46,7 +46,7 @@ hl.window_rule({match = {class = "steam", title = "Steam Big Picture Mode"}, mon
 hl.window_rule({match = {initial_class = "wondershare filmora.exe", class = "wondershare filmora.exe", title = "Wondershare Filmora"}, no_blur = true, monitor = "DP-1", workspace = 2})
 
 ---[===Vertical=Monitor=Apps===]---
-hl.window_rule({match = {class = "[Ss]team|[Hh]eroic|modrinth-app"}, monitor = "HDMI-A-1", workspace = "5 silent", no_initial_focus = true, suppress_event = "activatefocus"})
+hl.window_rule({match = {class = "[Ss]team|[Hh]eroic|modrinth-app|EpicGamesLauncher"}, monitor = "HDMI-A-1", workspace = "5 silent", no_initial_focus = true, suppress_event = "activatefocus"})
 hl.window_rule({match = {class = "[Dd]iscord-[Cc]anary|[Dd]iscord-[Pp][Tt][Bb]|[Dd]iscord"}, monitor = "HDMI-A-1", workspace = "6 silent", no_initial_focus = true, suppress_event = "activatefocus"})
 hl.window_rule({match = {class = "[Dd]iscord-[Cc]anary|[Dd]iscord-[Pp][Tt][Bb]|[Dd]iscord", fullscreen = true}, opaque = true})
 hl.window_rule({match = {class = "[Ff]eishin"}, monitor = "HDMI-A-1", workspace = "6 silent", no_initial_focus = true})
@@ -83,6 +83,7 @@ hl.window_rule({match = {class = "[Tt]hunar|dev.noctalia.luciole", workspace = 3
 hl.window_rule({match = {class = "[Tt]hunar|dev.noctalia.luciole", workspace = 4}, size = "1050 870", float = true, center = true})
 hl.window_rule({match = {class = "[Tt]hunar|dev.noctalia.luciole", workspace = 5}, size = "1050 870", float = true, center = true})
 hl.window_rule({match = {class = "[Tt]hunar|dev.noctalia.luciole", workspace = 6}, size = "1050 870", float = true, center = true})
+hl.window_rule({match = {class = "dev.noctalia.luciole-chooser"}, size = "1100 725", float = true, center = true})
 hl.window_rule({match = {class = "[Tt]hunar", title = "File Operation Progress"}, size = "600 110", float = true})
 hl.window_rule({match = {class = "virt-manager", title = "Virtual Machine Manager"}, size = "850 900", float = true, center = true})
 hl.window_rule({match = {class = "nemo"}, size = "1370 870", float = true, center = true})

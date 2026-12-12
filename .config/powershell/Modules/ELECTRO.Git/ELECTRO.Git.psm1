@@ -30,6 +30,7 @@ function Start-Git-Clone {
 
         [switch]$gh,
         [switch]$gl,
+        [switch]$aur,
 
         # Anything else is handed straight to git clone
         [Parameter(ValueFromRemainingArguments)]
@@ -40,6 +41,8 @@ function Start-Git-Clone {
         $url = "git@github.com:$Repository"
     } elseif ($gl) {
         $url = "git@gitlab.com:$Repository"
+    } elseif ($aur) {
+        $url = "ssh://aur@aur.archlinux.org/$Repository.git"
     } else {
         $url = $Repository
     }

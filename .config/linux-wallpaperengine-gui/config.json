@@ -4,14 +4,14 @@
   "noAutomute": false,
   "noAudioProcessing": false,
   "noFullscreenPause": false,
-  "disableParticles": true,
+  "disableParticles": false,
   "dumpStructure": false,
   "scaling": "default",
   "clamping": "clamp",
   "layer": "bottom",
   "playlist": "",
   "transition": "circular",
-  "transitionDuration": 5,
+  "transitionDuration": 1,
   "transitionMode": "continue",
   "volume": 100,
   "disableMouse": true,
@@ -23,12 +23,31 @@
     "discord-ptb",
     "discord-canary",
     "zen-twilight",
-    "linux-wallpaperengine-gui"
+    "linux-wallpaperengine-gui",
+    "steam",
+    "kitty"
   ],
   "wallpaperProperties": {
+    "2426307333": {
+      "charactertype": "1",
+      "clockenabledisable": "0",
+      "sukunalineartxray": "1",
+      "titleenabledisable": "0",
+      "visualizer": "1",
+      "visualizerlightbulb": "1"
+    },
     "2504353624": {
       "mouseinfluence": "0",
       "timeofday": "3"
+    },
+    "3118749168": {
+      "_24hclockformat": "0",
+      "audiovisualizer": "0",
+      "blackredenergy": "0",
+      "clock": "0",
+      "date": "0",
+      "day": "0",
+      "media": "0"
     }
   },
   "customArgsEnabled": false,

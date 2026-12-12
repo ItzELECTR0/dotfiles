@@ -16,8 +16,8 @@ windowBoldFgOver: #707880; // Bold text on hover
 windowBgActive: #ff8c21; // Active items background
 windowFgActive: #0f0f0f; // Active items text
 windowActiveTextFg: #ff8c21; // Active items text
-windowShadowFg: #080808; // Window shadow
-windowShadowFgFallback: #080808; // Fallback for shadow
+windowShadowFg: #000000; // Window shadow
+windowShadowFgFallback: #000000; // Fallback for shadow
 historyOutIconFg: #ff8c21;
 historyIconFgInverted: #e8e8e8;
 
@@ -26,7 +26,7 @@ msgServiceBgSelected: #2e211e;
 msgServiceFg: #e8e8e8;
 historyUnreadBarBg: #1f1f1f; // Unread messages banner background
 historyUnreadBarFg: #e8e8e8; // Unread messages banner text
-historyUnreadBarBorder: #08080800; // Unread messages banner border
+historyUnreadBarBorder: #00000000; // Unread messages banner border
 botKbBg: #1f1f1f; // Inline bot keyboard button background
 botKbDownBg: #2e211e; // Inline bot keyboard button pressed
 msgBotKbIconFg: #707880; // Inline bot keyboard button icon
@@ -44,9 +44,9 @@ dialogsSentIconFgOver: #ff8c21;
 dialogsOnlineBadgeFg: #ff8c21;
 
 
-shadowFg: #080808; // General shadow
+shadowFg: #000000; // General shadow
 slideFadeOutBg: #141414;
-slideFadeOutShadowFg: #080808;
+slideFadeOutShadowFg: #000000;
 
 imageBg: #141414;
 imageBgTransparent: #141414;
@@ -124,7 +124,7 @@ filterInputInactiveBg: #141414; // Inactive search input background
 checkboxFg: #ff8c21; // Checkbox color
 
 titleBg: #141414; // Window title background
-titleShadow: #080808;
+titleShadow: #000000;
 titleButtonFg: #e8e8e8; // Title button color
 titleButtonBgOver: #1f1f1f; // Title button hover background
 titleButtonFgOver: #707880; // Title button hover color
